@@ -1,0 +1,499 @@
+{
+  "127.0.0.1|socuser": {
+    "id": "127.0.0.1|socuser",
+    "ip": "127.0.0.1",
+    "user": "socuser",
+    "alert_type": "HOST_COMPROMISE_CRITICAL",
+    "severity": "CRITICAL",
+    "start": "17:17:19",
+    "end": "17:19:00",
+    "attempts": 6,
+    "timeline": [
+      {
+        "time": "17:17:28",
+        "event": "SSH_BRUTE_FORCE_COMPROMISED"
+      },
+      {
+        "time": "17:19:00",
+        "event": "PRIVILEGE_ESCALATION"
+      }
+    ],
+    "status": "INVESTIGATING",
+    "last_update": "2026-04-16 23:19:56",
+    "notes": [],
+    "history": [
+      {
+        "time": "2026-04-16 22:00:16",
+        "action": "updated",
+        "message": "Updated from SSH_BRUTE_FORCE alert",
+        "status": "OPEN",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 22:00:16",
+        "action": "updated",
+        "message": "Updated from SSH_BRUTE_FORCE_COMPROMISED alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 22:00:16",
+        "action": "updated",
+        "message": "Updated from MULTI_STAGE_INTRUSION alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 22:00:16",
+        "action": "updated",
+        "message": "Updated from HOST_COMPROMISE_CRITICAL alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 22:00:25",
+        "action": "updated",
+        "message": "Updated from SSH_BRUTE_FORCE alert",
+        "status": "OPEN",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 22:00:25",
+        "action": "updated",
+        "message": "Updated from SSH_BRUTE_FORCE_COMPROMISED alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 22:00:25",
+        "action": "updated",
+        "message": "Updated from MULTI_STAGE_INTRUSION alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 22:00:25",
+        "action": "updated",
+        "message": "Updated from HOST_COMPROMISE_CRITICAL alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 23:19:30",
+        "action": "updated",
+        "message": "Updated from SSH_BRUTE_FORCE alert",
+        "status": "OPEN",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 23:19:30",
+        "action": "updated",
+        "message": "Updated from SSH_BRUTE_FORCE_COMPROMISED alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 23:19:30",
+        "action": "updated",
+        "message": "Updated from MULTI_STAGE_INTRUSION alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 23:19:30",
+        "action": "updated",
+        "message": "Updated from HOST_COMPROMISE_CRITICAL alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 23:19:56",
+        "action": "updated",
+        "message": "Updated from SSH_BRUTE_FORCE alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 23:19:56",
+        "action": "updated",
+        "message": "Updated from SSH_BRUTE_FORCE_COMPROMISED alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 23:19:56",
+        "action": "updated",
+        "message": "Updated from MULTI_STAGE_INTRUSION alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 23:19:56",
+        "action": "updated",
+        "message": "Updated from HOST_COMPROMISE_CRITICAL alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      }
+    ]
+  },
+  "127.0.0.1|unknown": {
+    "id": "127.0.0.1|unknown",
+    "ip": "127.0.0.1",
+    "user": "unknown",
+    "alert_type": "PORT_SCAN",
+    "severity": "HIGH",
+    "start": "17:18:00",
+    "end": "17:18:12",
+    "attempts": 5,
+    "timeline": [
+      {
+        "time": "17:18:00",
+        "event": "port_probe"
+      },
+      {
+        "time": "17:18:03",
+        "event": "port_probe"
+      },
+      {
+        "time": "17:18:05",
+        "event": "port_probe"
+      },
+      {
+        "time": "17:18:08",
+        "event": "port_probe"
+      },
+      {
+        "time": "17:18:12",
+        "event": "port_probe"
+      }
+    ],
+    "status": "OPEN",
+    "last_update": "2026-04-16 23:19:56",
+    "notes": [],
+    "history": [
+      {
+        "time": "2026-04-16 22:00:16",
+        "action": "updated",
+        "message": "Updated from PORT_SCAN alert",
+        "status": "OPEN",
+        "severity": "HIGH"
+      },
+      {
+        "time": "2026-04-16 22:00:25",
+        "action": "updated",
+        "message": "Updated from PORT_SCAN alert",
+        "status": "OPEN",
+        "severity": "HIGH"
+      },
+      {
+        "time": "2026-04-16 23:19:30",
+        "action": "updated",
+        "message": "Updated from PORT_SCAN alert",
+        "status": "OPEN",
+        "severity": "HIGH"
+      },
+      {
+        "time": "2026-04-16 23:19:56",
+        "action": "updated",
+        "message": "Updated from PORT_SCAN alert",
+        "status": "OPEN",
+        "severity": "HIGH"
+      }
+    ]
+  },
+  "local|socuser": {
+    "id": "local|socuser",
+    "ip": "local",
+    "user": "socuser",
+    "alert_type": "PRIVILEGE_ESCALATION",
+    "severity": "CRITICAL",
+    "start": "17:19:00",
+    "end": "17:19:00",
+    "attempts": 1,
+    "timeline": [
+      {
+        "time": "17:19:00",
+        "event": "privilege_escalation"
+      }
+    ],
+    "status": "INVESTIGATING",
+    "last_update": "2026-04-16 23:19:56",
+    "notes": [],
+    "history": [
+      {
+        "time": "2026-04-16 22:00:16",
+        "action": "updated",
+        "message": "Updated from PRIVILEGE_ESCALATION alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 22:00:25",
+        "action": "updated",
+        "message": "Updated from PRIVILEGE_ESCALATION alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 23:19:30",
+        "action": "updated",
+        "message": "Updated from PRIVILEGE_ESCALATION alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 23:19:56",
+        "action": "updated",
+        "message": "Updated from PRIVILEGE_ESCALATION alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      }
+    ]
+  },
+  "203.0.113.77|analyst": {
+    "id": "203.0.113.77|analyst",
+    "ip": "203.0.113.77",
+    "user": "analyst",
+    "alert_type": "ACCOUNT_TAKEOVER_SUSPECTED",
+    "severity": "HIGH",
+    "start": "17:21:00",
+    "end": "17:21:30",
+    "attempts": 2,
+    "timeline": [
+      {
+        "time": "17:21:00",
+        "event": "SUSPICIOUS_LOGIN_NEW_IP"
+      },
+      {
+        "time": "17:21:30",
+        "event": "PRIVILEGE_ESCALATION"
+      }
+    ],
+    "status": "RESOLVED",
+    "last_update": "2026-04-16 23:19:56",
+    "notes": [
+      {
+        "time": "2026-04-16 22:00:20",
+        "note": "Resolved from CLI"
+      }
+    ],
+    "history": [
+      {
+        "time": "2026-04-16 22:00:16",
+        "action": "updated",
+        "message": "Updated from SUSPICIOUS_LOGIN_NEW_IP alert",
+        "status": "OPEN",
+        "severity": "HIGH"
+      },
+      {
+        "time": "2026-04-16 22:00:16",
+        "action": "updated",
+        "message": "Updated from ACCOUNT_TAKEOVER_SUSPECTED alert",
+        "status": "OPEN",
+        "severity": "HIGH"
+      },
+      {
+        "time": "2026-04-16 22:00:20",
+        "action": "resolved",
+        "message": "Resolved from CLI",
+        "status": "RESOLVED",
+        "severity": "HIGH"
+      },
+      {
+        "time": "2026-04-16 22:00:25",
+        "action": "updated",
+        "message": "Updated from SUSPICIOUS_LOGIN_NEW_IP alert",
+        "status": "RESOLVED",
+        "severity": "HIGH"
+      },
+      {
+        "time": "2026-04-16 22:00:25",
+        "action": "updated",
+        "message": "Updated from ACCOUNT_TAKEOVER_SUSPECTED alert",
+        "status": "RESOLVED",
+        "severity": "HIGH"
+      },
+      {
+        "time": "2026-04-16 23:19:30",
+        "action": "updated",
+        "message": "Updated from SUSPICIOUS_LOGIN_NEW_IP alert",
+        "status": "RESOLVED",
+        "severity": "HIGH"
+      },
+      {
+        "time": "2026-04-16 23:19:30",
+        "action": "updated",
+        "message": "Updated from ACCOUNT_TAKEOVER_SUSPECTED alert",
+        "status": "RESOLVED",
+        "severity": "HIGH"
+      },
+      {
+        "time": "2026-04-16 23:19:56",
+        "action": "updated",
+        "message": "Updated from SUSPICIOUS_LOGIN_NEW_IP alert",
+        "status": "RESOLVED",
+        "severity": "HIGH"
+      },
+      {
+        "time": "2026-04-16 23:19:56",
+        "action": "updated",
+        "message": "Updated from ACCOUNT_TAKEOVER_SUSPECTED alert",
+        "status": "RESOLVED",
+        "severity": "HIGH"
+      }
+    ]
+  },
+  "local|analyst": {
+    "id": "local|analyst",
+    "ip": "local",
+    "user": "analyst",
+    "alert_type": "REPEATED_SUDO_FAILURES",
+    "severity": "CRITICAL",
+    "start": "17:21:30",
+    "end": "18:05:20",
+    "attempts": 3,
+    "timeline": [
+      {
+        "time": "18:05:00",
+        "event": "sudo_failure"
+      },
+      {
+        "time": "18:05:10",
+        "event": "sudo_failure"
+      },
+      {
+        "time": "18:05:20",
+        "event": "sudo_failure"
+      }
+    ],
+    "status": "INVESTIGATING",
+    "last_update": "2026-04-16 23:19:56",
+    "notes": [],
+    "history": [
+      {
+        "time": "2026-04-16 22:00:16",
+        "action": "updated",
+        "message": "Updated from PRIVILEGE_ESCALATION alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 22:00:25",
+        "action": "updated",
+        "message": "Updated from PRIVILEGE_ESCALATION alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 23:19:30",
+        "action": "updated",
+        "message": "Updated from PRIVILEGE_ESCALATION alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 23:19:30",
+        "action": "updated",
+        "message": "Updated from REPEATED_SUDO_FAILURES alert",
+        "status": "OPEN",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 23:19:56",
+        "action": "updated",
+        "message": "Updated from PRIVILEGE_ESCALATION alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      },
+      {
+        "time": "2026-04-16 23:19:56",
+        "action": "updated",
+        "message": "Updated from REPEATED_SUDO_FAILURES alert",
+        "status": "INVESTIGATING",
+        "severity": "CRITICAL"
+      }
+    ]
+  },
+  "198.51.100.23|multiple": {
+    "id": "198.51.100.23|multiple",
+    "ip": "198.51.100.23",
+    "user": "multiple",
+    "alert_type": "INVALID_USER_SPRAY",
+    "severity": "HIGH",
+    "start": "18:00:00",
+    "end": "18:00:15",
+    "attempts": 4,
+    "timeline": [
+      {
+        "time": "18:00:00",
+        "event": "INVALID_USER_SPRAY"
+      },
+      {
+        "time": "18:00:05",
+        "event": "INVALID_USER_SPRAY"
+      },
+      {
+        "time": "18:00:10",
+        "event": "INVALID_USER_SPRAY"
+      },
+      {
+        "time": "18:00:15",
+        "event": "INVALID_USER_SPRAY"
+      }
+    ],
+    "status": "OPEN",
+    "last_update": "2026-04-16 23:19:56",
+    "notes": [],
+    "history": [
+      {
+        "time": "2026-04-16 23:19:30",
+        "action": "created",
+        "message": "Created from INVALID_USER_SPRAY alert",
+        "status": "OPEN",
+        "severity": "HIGH"
+      },
+      {
+        "time": "2026-04-16 23:19:56",
+        "action": "updated",
+        "message": "Updated from INVALID_USER_SPRAY alert",
+        "status": "OPEN",
+        "severity": "HIGH"
+      }
+    ]
+  },
+  "192.168.1.20|nightowl": {
+    "id": "192.168.1.20|nightowl",
+    "ip": "192.168.1.20",
+    "user": "nightowl",
+    "alert_type": "UNUSUAL_LOGIN_TIME",
+    "severity": "MEDIUM",
+    "start": "23:45:00",
+    "end": "23:45:00",
+    "attempts": 1,
+    "timeline": [
+      {
+        "time": "23:45:00",
+        "event": "success_login"
+      }
+    ],
+    "status": "OPEN",
+    "last_update": "2026-04-16 23:19:56",
+    "notes": [],
+    "history": [
+      {
+        "time": "2026-04-16 23:19:30",
+        "action": "created",
+        "message": "Created from UNUSUAL_LOGIN_TIME alert",
+        "status": "OPEN",
+        "severity": "MEDIUM"
+      },
+      {
+        "time": "2026-04-16 23:19:56",
+        "action": "updated",
+        "message": "Updated from UNUSUAL_LOGIN_TIME alert",
+        "status": "OPEN",
+        "severity": "MEDIUM"
+      }
+    ]
+  }
+}
