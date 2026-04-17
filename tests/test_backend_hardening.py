@@ -88,6 +88,53 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(correlated[0]["type"], "MULTI_STAGE_INTRUSION")
         self.assertEqual(correlated[0]["severity"], "CRITICAL")
 
+    def test_duplicate_history_entries_are_not_appended(self):
+        alert = self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM")
+        created = incident.update_incident(
+            alert,
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        original_history_count = len(created["history"])
+
+        incident.update_incident(
+            alert,
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+        repeated = incident.update_incident(
+            alert,
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        self.assertEqual(len(repeated["history"]), original_history_count)
+
+    def test_legitimate_history_updates_are_recorded(self):
+        alert = self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM")
+        created = incident.update_incident(
+            alert,
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+        original_history_count = len(created["history"])
+
+        escalated = self.alert("HOST_COMPROMISE_CRITICAL", "CRITICAL")
+        updated = incident.update_incident(
+            escalated,
+            [{"time": "10:01:00", "event": "privilege_escalation"}],
+            success=True,
+            compromise=True,
+        )
+
+        self.assertEqual(len(updated["history"]), original_history_count + 1)
+        self.assertEqual(updated["history"][-1]["severity"], "CRITICAL")
+
     def replay_alert_types(self):
         self.reset_runtime_state()
         alert_types = []

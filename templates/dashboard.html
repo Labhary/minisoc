@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>MiniSOC Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">MiniSOC</p>
+          <h1>Security Operations Dashboard</h1>
+        </div>
+        <div class="status-pill">SQLite live view</div>
+      </header>
+
+      <section class="metrics">
+        <article class="metric">
+          <span>Total incidents</span>
+          <strong>{{ total_incidents }}</strong>
+        </article>
+        <article class="metric open">
+          <span>Open</span>
+          <strong>{{ status_counts.get("OPEN", 0) }}</strong>
+        </article>
+        <article class="metric investigating">
+          <span>Investigating</span>
+          <strong>{{ status_counts.get("INVESTIGATING", 0) }}</strong>
+        </article>
+        <article class="metric resolved">
+          <span>Resolved</span>
+          <strong>{{ status_counts.get("RESOLVED", 0) }}</strong>
+        </article>
+      </section>
+
+      <section class="grid">
+        <article class="panel">
+          <div class="panel-heading">
+            <h2>Incident Queue</h2>
+            <span>{{ incidents|length }} cases</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Case</th>
+                  <th>Status</th>
+                  <th>Severity</th>
+                  <th>Alert</th>
+                  <th>User</th>
+                  <th>IP</th>
+                  <th>Updated</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for incident in incidents %}
+                  <tr>
+                    <td><a href="{{ url_for('incident_detail', case_id=incident.id) }}">{{ incident.id }}</a></td>
+                    <td><span class="badge status-{{ incident.status|lower }}">{{ incident.status }}</span></td>
+                    <td><span class="badge severity-{{ incident.severity|lower }}">{{ incident.severity }}</span></td>
+                    <td>{{ incident.alert_type }}</td>
+                    <td>{{ incident.user }}</td>
+                    <td>{{ incident.ip }}</td>
+                    <td>{{ incident.last_update }}</td>
+                  </tr>
+                {% else %}
+                  <tr>
+                    <td colspan="7" class="empty">No incidents recorded.</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <aside class="stack">
+          <article class="panel">
+            <div class="panel-heading">
+              <h2>Severity Breakdown</h2>
+            </div>
+            <div class="breakdown">
+              {% for severity in ["CRITICAL", "HIGH", "MEDIUM", "LOW"] %}
+                <div class="breakdown-row">
+                  <span class="badge severity-{{ severity|lower }}">{{ severity }}</span>
+                  <strong>{{ severity_counts.get(severity, 0) }}</strong>
+                </div>
+              {% endfor %}
+            </div>
+          </article>
+
+          <article class="panel">
+            <div class="panel-heading">
+              <h2>Recent Alerts</h2>
+            </div>
+            <div class="alert-list">
+              {% for alert in recent_alerts %}
+                <div class="alert-item">
+                  <div>
+                    <strong>{{ alert.type }}</strong>
+                    <span>{{ alert.user }} · {{ alert.ip }}</span>
+                  </div>
+                  <span class="badge severity-{{ alert.severity|lower }}">{{ alert.severity }}</span>
+                </div>
+              {% else %}
+                <p class="empty">No alerts recorded.</p>
+              {% endfor %}
+            </div>
+          </article>
+        </aside>
+      </section>
+    </main>
+  </body>
+</html>

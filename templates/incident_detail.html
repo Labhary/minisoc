@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ incident.id }} · MiniSOC</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow"><a href="{{ url_for('index') }}">MiniSOC</a></p>
+          <h1>{{ incident.id }}</h1>
+        </div>
+        <div class="status-pill">{{ incident.status }}</div>
+      </header>
+
+      <section class="detail-grid">
+        <article class="panel summary-panel">
+          <div class="panel-heading">
+            <h2>Case Summary</h2>
+          </div>
+          <dl class="summary-list">
+            <div><dt>Alert</dt><dd>{{ incident.alert_type }}</dd></div>
+            <div><dt>Severity</dt><dd><span class="badge severity-{{ incident.severity|lower }}">{{ incident.severity }}</span></dd></div>
+            <div><dt>Status</dt><dd><span class="badge status-{{ incident.status|lower }}">{{ incident.status }}</span></dd></div>
+            <div><dt>User</dt><dd>{{ incident.user }}</dd></div>
+            <div><dt>IP</dt><dd>{{ incident.ip }}</dd></div>
+            <div><dt>Attempts</dt><dd>{{ incident.attempts }}</dd></div>
+            <div><dt>Window</dt><dd>{{ incident.start }} - {{ incident.end }}</dd></div>
+            <div><dt>Last update</dt><dd>{{ incident.last_update }}</dd></div>
+          </dl>
+        </article>
+
+        <article class="panel">
+          <div class="panel-heading">
+            <h2>History</h2>
+          </div>
+          <ol class="timeline">
+            {% for item in incident.history %}
+              <li>
+                <time>{{ item.time }}</time>
+                <strong>{{ item.action }}</strong>
+                <span>{{ item.message }}</span>
+                <small>{{ item.status }} · {{ item.severity }}</small>
+              </li>
+            {% else %}
+              <li class="empty">No history recorded.</li>
+            {% endfor %}
+          </ol>
+        </article>
+
+        <article class="panel">
+          <div class="panel-heading">
+            <h2>Event Timeline</h2>
+          </div>
+          <ol class="timeline compact">
+            {% for item in incident.timeline %}
+              <li>
+                <time>{{ item.time }}</time>
+                <span>{{ item.event }}</span>
+              </li>
+            {% else %}
+              <li class="empty">No timeline recorded.</li>
+            {% endfor %}
+          </ol>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>

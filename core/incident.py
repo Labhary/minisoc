@@ -102,13 +102,41 @@ def highest_status(current, incoming):
 
 
 def add_history(incident, action, message, timestamp):
-    incident.setdefault("history", []).append({
+    history = incident.setdefault("history", [])
+    entry = {
         "time": timestamp,
         "action": action,
         "message": message,
         "status": incident["status"],
         "severity": incident["severity"],
-    })
+    }
+
+    if is_duplicate_history_entry(history, entry):
+        return False
+
+    history.append(entry)
+    return True
+
+
+def is_duplicate_history_entry(history, entry):
+    for existing in reversed(history):
+        if history_entry_source(existing) and history_entry_source(existing) == history_entry_source(entry):
+            return True
+        if existing["action"] != entry["action"]:
+            continue
+        if existing["message"] != entry["message"]:
+            continue
+        return True
+
+    return False
+
+
+def history_entry_source(entry):
+    message = entry["message"]
+    for prefix in ("Created from ", "Updated from "):
+        if message.startswith(prefix):
+            return message.removeprefix(prefix)
+    return None
 
 
 def update_incident(alert, timeline, success, compromise):
