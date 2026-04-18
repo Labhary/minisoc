@@ -190,6 +190,56 @@ class BackendHardeningTests(unittest.TestCase):
             ["owner_changed", "severity_changed", "reopened"],
         )
 
+    def test_dashboard_data_pins_critical_incidents_and_exposes_ops_fields(self):
+        critical = incident.update_incident(
+            self.alert("HOST_COMPROMISE_CRITICAL", "CRITICAL", ip="203.0.113.11", user="root"),
+            [{"time": "10:00:00", "event": "privilege_escalation"}],
+            success=True,
+            compromise=True,
+        )
+        high = incident.update_incident(
+            self.alert("SSH_BRUTE_FORCE", "HIGH", ip="203.0.113.12", user="operator"),
+            [{"time": "10:01:00", "event": "failed_login"}],
+            success=False,
+            compromise=False,
+        )
+        incident.assign_owner(high["id"], "tier1")
+
+        with dashboard_app.test_client() as client:
+            response = client.get("/dashboard/data")
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+
+        self.assertEqual(payload["incidents"][0]["id"], critical["id"])
+        self.assertEqual(payload["incidents"][0]["severity"], "CRITICAL")
+        self.assertEqual(payload["incidents"][1]["id"], high["id"])
+        self.assertEqual(payload["incidents"][1]["owner"], "tier1")
+        self.assertIn("age_label", payload["incidents"][0])
+        self.assertIn("sla_class", payload["incidents"][0])
+        self.assertEqual(payload["severity_counts"]["CRITICAL"], 1)
+        self.assertEqual(payload["severity_counts"]["HIGH"], 1)
+
+    def test_dashboard_page_has_owner_filter_charts_and_live_refresh(self):
+        incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            response = client.get("/")
+
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('id="ownerFilter"', html)
+        self.assertIn('id="severityChart"', html)
+        self.assertIn('id="statusChart"', html)
+        self.assertIn('id="incidentRows"', html)
+        self.assertIn("setInterval(refreshDashboard, 5000)", html)
+        self.assertNotIn('http-equiv="refresh"', html)
+
     def test_correlation_generation(self):
         correlation.reset_state()
         brute_force = self.alert("SSH_BRUTE_FORCE", "HIGH", ip="198.51.100.1")

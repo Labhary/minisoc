@@ -5,27 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>MiniSOC Dashboard</title>
 
-    <!-- Auto refresh every 5 sec -->
-    <meta http-equiv="refresh" content="5">
-
     <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
-
-    <style>
-      .toolbar{
-        display:flex;
-        gap:10px;
-        margin:18px 0;
-        flex-wrap:wrap;
-      }
-
-      .toolbar input,.toolbar select{
-        padding:10px;
-        background:#111827;
-        color:white;
-        border:1px solid #334155;
-        border-radius:8px;
-      }
-    </style>
   </head>
 
   <body>
@@ -36,34 +16,36 @@
           <p class="eyebrow">MiniSOC</p>
           <h1>Security Operations Dashboard</h1>
         </div>
-        <div class="status-pill">SQLite live view · Auto refresh 5s</div>
+        <div class="status-pill">SQLite live view · Live refresh 5s</div>
       </header>
 
       <section class="metrics">
         <article class="metric">
           <span>Total incidents</span>
-          <strong>{{ total_incidents }}</strong>
+          <strong id="totalIncidents">{{ total_incidents }}</strong>
         </article>
 
         <article class="metric open">
           <span>Open</span>
-          <strong>{{ status_counts.get("OPEN",0) }}</strong>
+          <strong data-metric-status="OPEN">{{ status_counts.get("OPEN",0) }}</strong>
         </article>
 
         <article class="metric investigating">
           <span>Investigating</span>
-          <strong>{{ status_counts.get("INVESTIGATING",0) }}</strong>
+          <strong data-metric-status="INVESTIGATING">{{ status_counts.get("INVESTIGATING",0) }}</strong>
         </article>
 
         <article class="metric resolved">
           <span>Resolved</span>
-          <strong>{{ status_counts.get("RESOLVED",0) }}</strong>
+          <strong data-metric-status="RESOLVED">{{ status_counts.get("RESOLVED",0) }}</strong>
         </article>
       </section>
 
       <!-- Search + Filters -->
       <section class="toolbar">
-        <input type="text" id="searchBox" placeholder="Search Case / IP / User">
+        <input type="text" id="searchBox" placeholder="Search Case / IP / User / Owner">
+
+        <input type="text" id="ownerFilter" placeholder="Owner">
 
         <select id="statusFilter">
           <option value="">All Status</option>
@@ -81,12 +63,50 @@
         </select>
       </section>
 
+      <section class="chart-grid">
+        <article class="panel">
+          <div class="panel-heading">
+            <h2>Incidents by Severity</h2>
+          </div>
+          <div class="chart-list" id="severityChart">
+            {% for severity in ["CRITICAL","HIGH","MEDIUM","LOW"] %}
+            {% set count = severity_counts.get(severity,0) %}
+            <div class="chart-row" data-chart-severity="{{ severity }}">
+              <span>{{ severity }}</span>
+              <div class="chart-track">
+                <div class="chart-bar" style="width: {{ (count * 100 / total_incidents) if total_incidents else 0 }}%"></div>
+              </div>
+              <strong>{{ count }}</strong>
+            </div>
+            {% endfor %}
+          </div>
+        </article>
+
+        <article class="panel">
+          <div class="panel-heading">
+            <h2>Incidents by Status</h2>
+          </div>
+          <div class="chart-list" id="statusChart">
+            {% for status in ["OPEN","INVESTIGATING","RESOLVED"] %}
+            {% set count = status_counts.get(status,0) %}
+            <div class="chart-row" data-chart-status="{{ status }}">
+              <span>{{ status }}</span>
+              <div class="chart-track">
+                <div class="chart-bar" style="width: {{ (count * 100 / total_incidents) if total_incidents else 0 }}%"></div>
+              </div>
+              <strong>{{ count }}</strong>
+            </div>
+            {% endfor %}
+          </div>
+        </article>
+      </section>
+
       <section class="grid">
 
         <article class="panel">
           <div class="panel-heading">
             <h2>Incident Queue</h2>
-            <span>{{ incidents|length }} cases</span>
+            <span id="incidentCount">{{ incidents|length }} cases</span>
           </div>
 
           <div class="table-wrap">
@@ -96,22 +116,26 @@
                   <th>Case</th>
                   <th>Status</th>
                   <th>Severity</th>
+                  <th>Owner</th>
                   <th>Alert</th>
                   <th>User</th>
                   <th>IP</th>
+                  <th>SLA</th>
                   <th>Updated</th>
                 </tr>
               </thead>
 
-              <tbody>
+              <tbody id="incidentRows">
                 {% for incident in incidents %}
                 <tr>
                   <td><a href="{{ url_for('incident_detail', case_id=incident.id) }}">{{ incident.id }}</a></td>
                   <td class="status">{{ incident.status }}</td>
                   <td class="severity">{{ incident.severity }}</td>
+                  <td class="owner">{{ incident.owner or "Unassigned" }}</td>
                   <td>{{ incident.alert_type }}</td>
                   <td class="user">{{ incident.user }}</td>
                   <td class="ip">{{ incident.ip }}</td>
+                  <td class="sla {{ incident.sla_class }}">{{ incident.age_label }}</td>
                   <td>{{ incident.last_update }}</td>
                 </tr>
                 {% endfor %}
@@ -142,7 +166,7 @@
               <h2>Recent Alerts</h2>
             </div>
 
-            <div class="alert-list">
+            <div class="alert-list" id="recentAlerts">
               {% for alert in recent_alerts %}
               <div class="alert-item">
                 <div>
@@ -162,17 +186,24 @@
 
     <script>
     const searchBox = document.getElementById("searchBox");
+    const ownerFilter = document.getElementById("ownerFilter");
     const statusFilter = document.getElementById("statusFilter");
     const severityFilter = document.getElementById("severityFilter");
+    const incidentRows = document.getElementById("incidentRows");
+    const recentAlerts = document.getElementById("recentAlerts");
+    const totalIncidents = document.getElementById("totalIncidents");
+    const incidentCount = document.getElementById("incidentCount");
 
     function saveFilters() {
       localStorage.setItem("soc_search", searchBox.value);
+      localStorage.setItem("soc_owner", ownerFilter.value);
       localStorage.setItem("soc_status", statusFilter.value);
       localStorage.setItem("soc_severity", severityFilter.value);
     }
 
     function loadFilters() {
       searchBox.value = localStorage.getItem("soc_search") || "";
+      ownerFilter.value = localStorage.getItem("soc_owner") || "";
       statusFilter.value = localStorage.getItem("soc_status") || "";
       severityFilter.value = localStorage.getItem("soc_severity") || "";
     }
@@ -182,6 +213,7 @@
 
       rows.forEach(row => {
         const text = row.innerText.toLowerCase();
+        const owner = row.querySelector(".owner").innerText.trim().toLowerCase();
         const status = row.querySelector(".status").innerText.trim();
         const severity = row.querySelector(".severity").innerText.trim();
 
@@ -194,8 +226,11 @@
         const severityMatch =
           !severityFilter.value || severity === severityFilter.value;
 
+        const ownerMatch =
+          !ownerFilter.value || owner.includes(ownerFilter.value.toLowerCase());
+
         row.style.display =
-          (searchMatch && statusMatch && severityMatch)
+          (searchMatch && ownerMatch && statusMatch && severityMatch)
           ? ""
           : "none";
       });
@@ -203,12 +238,118 @@
       saveFilters();
     }
 
+    function setText(parent, selector, value) {
+      const node = parent.querySelector(selector);
+      node.textContent = value;
+    }
+
+    function renderIncidents(incidents) {
+      incidentRows.replaceChildren();
+
+      incidents.forEach(incident => {
+        const row = document.createElement("tr");
+
+        const caseCell = document.createElement("td");
+        const link = document.createElement("a");
+        link.href = `/incidents/${encodeURIComponent(incident.id)}`;
+        link.textContent = incident.id;
+        caseCell.appendChild(link);
+        row.appendChild(caseCell);
+
+        [
+          ["status", incident.status],
+          ["severity", incident.severity],
+          ["owner", incident.owner || "Unassigned"],
+          ["", incident.alert_type],
+          ["user", incident.user],
+          ["ip", incident.ip],
+        ].forEach(([className, value]) => {
+          const cell = document.createElement("td");
+          if (className) cell.className = className;
+          cell.textContent = value;
+          row.appendChild(cell);
+        });
+
+        const slaCell = document.createElement("td");
+        slaCell.className = `sla ${incident.sla_class}`;
+        slaCell.textContent = incident.age_label;
+        row.appendChild(slaCell);
+
+        const updatedCell = document.createElement("td");
+        updatedCell.textContent = incident.last_update;
+        row.appendChild(updatedCell);
+
+        incidentRows.appendChild(row);
+      });
+    }
+
+    function renderRecentAlerts(alerts) {
+      recentAlerts.replaceChildren();
+
+      alerts.forEach(alert => {
+        const item = document.createElement("div");
+        item.className = "alert-item";
+
+        const detail = document.createElement("div");
+        const type = document.createElement("strong");
+        const source = document.createElement("span");
+        type.textContent = alert.type;
+        source.textContent = `${alert.user} · ${alert.ip}`;
+        detail.append(type, source);
+
+        const severity = document.createElement("span");
+        severity.textContent = alert.severity;
+        item.append(detail, severity);
+        recentAlerts.appendChild(item);
+      });
+    }
+
+    function updateCounts(data) {
+      totalIncidents.textContent = data.total_incidents;
+      incidentCount.textContent = `${data.incidents.length} cases`;
+
+      document.querySelectorAll("[data-metric-status]").forEach(node => {
+        node.textContent = data.status_counts[node.dataset.metricStatus] || 0;
+      });
+    }
+
+    function updateChart(chartSelector, countKey, counts, total) {
+      document.querySelectorAll(chartSelector).forEach(row => {
+        const label = row.dataset.chartSeverity || row.dataset.chartStatus;
+        const count = counts[label] || 0;
+        row.querySelector("strong").textContent = count;
+        row.querySelector(".chart-bar").style.width =
+          total ? `${(count * 100) / total}%` : "0%";
+      });
+    }
+
+    async function refreshDashboard() {
+      try {
+        const response = await fetch("{{ url_for('dashboard_data') }}", {
+          headers: {"Accept": "application/json"}
+        });
+        if (!response.ok) return;
+
+        const data = await response.json();
+        renderIncidents(data.incidents);
+        renderRecentAlerts(data.recent_alerts);
+        updateCounts(data);
+        updateChart("[data-chart-severity]", "severity", data.severity_counts, data.total_incidents);
+        updateChart("[data-chart-status]", "status", data.status_counts, data.total_incidents);
+        filterRows();
+      } catch (error) {
+        console.warn("Dashboard refresh failed", error);
+      }
+    }
+
     searchBox.addEventListener("keyup", filterRows);
+    ownerFilter.addEventListener("keyup", filterRows);
     statusFilter.addEventListener("change", filterRows);
     severityFilter.addEventListener("change", filterRows);
 
     loadFilters();
     filterRows();
+    setInterval(refreshDashboard, 5000);
 </script>
 
   </body>

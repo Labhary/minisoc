@@ -1,7 +1,8 @@
 import json
 import sqlite3
+from datetime import datetime
 
-from flask import Flask, abort, render_template, request, redirect, url_for
+from flask import Flask, abort, jsonify, render_template, request, redirect, url_for
 
 from core import alert as alert_store
 from core import incident as incident_service
@@ -35,6 +36,21 @@ def index():
         total_incidents=len(incidents),
         status_counts=status_counts,
         severity_counts=severity_counts,
+    )
+
+
+@app.route("/dashboard/data")
+def dashboard_data():
+    with get_connection() as connection:
+        incidents = fetch_incidents(connection)
+        recent_alerts = fetch_recent_alerts(connection)
+
+    return jsonify(
+        incidents=incidents,
+        recent_alerts=recent_alerts,
+        total_incidents=len(incidents),
+        status_counts=count_by(incidents, "status"),
+        severity_counts=count_by(incidents, "severity"),
     )
 
 
@@ -111,7 +127,10 @@ def fetch_incidents(connection):
         SELECT id, legacy_id, ip, user, alert_type, severity, owner, status, attempts,
                start, end, last_update, timeline, notes, history
         FROM incidents
-        ORDER BY last_update DESC, id DESC
+        ORDER BY
+            CASE WHEN severity = 'CRITICAL' THEN 0 ELSE 1 END,
+            last_update DESC,
+            id DESC
         """
     ).fetchall()
     return [incident_from_row(row) for row in rows]
@@ -159,6 +178,9 @@ def incident_from_row(row):
     incident["timeline"] = json.loads(incident["timeline"])
     incident["notes"] = json.loads(incident["notes"])
     incident["history"] = json.loads(incident["history"])
+    incident["owner"] = incident.get("owner") or ""
+    incident["age_label"] = age_label(incident["last_update"])
+    incident["sla_class"] = sla_class(incident)
     return incident
 
 
@@ -167,6 +189,42 @@ def count_by(items, field):
     for item in items:
         counts[item[field]] = counts.get(item[field], 0) + 1
     return counts
+
+
+def age_label(timestamp):
+    try:
+        updated = datetime.strptime(timestamp, "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return "Unknown"
+
+    minutes = max(0, int((datetime.now() - updated).total_seconds() // 60))
+    if minutes < 1:
+        return "Just now"
+    if minutes < 60:
+        return f"{minutes}m"
+
+    hours = minutes // 60
+    if hours < 24:
+        return f"{hours}h {minutes % 60}m"
+
+    days = hours // 24
+    return f"{days}d {hours % 24}h"
+
+
+def sla_class(incident):
+    try:
+        updated = datetime.strptime(incident["last_update"], "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return "sla-unknown"
+
+    minutes = max(0, int((datetime.now() - updated).total_seconds() // 60))
+    severity = incident["severity"]
+
+    if severity == "CRITICAL":
+        return "sla-breach" if minutes >= 30 else "sla-watch"
+    if severity == "HIGH":
+        return "sla-breach" if minutes >= 60 else "sla-watch"
+    return "sla-ok" if minutes < 240 else "sla-watch"
 
 
 if __name__ == "__main__":
