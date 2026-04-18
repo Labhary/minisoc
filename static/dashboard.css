@@ -111,6 +111,42 @@ h2 {
   color: white;
 }
 
+.bulk-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 18px;
+}
+
+.bulk-actions input,
+.bulk-actions button {
+  min-height: 38px;
+  border-radius: 8px;
+}
+
+.bulk-actions input {
+  min-width: 190px;
+  border: 1px solid #334155;
+  padding: 9px 10px;
+  background: #111827;
+  color: white;
+}
+
+.bulk-actions button {
+  border: 1px solid var(--line);
+  padding: 8px 12px;
+  background: #0b1520;
+  color: var(--text);
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.bulk-actions button:hover {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
 .chart-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -254,6 +290,17 @@ td {
   font-size: 14px;
 }
 
+.selection-col {
+  width: 42px;
+  text-align: center;
+}
+
+.selection-col input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--cyan);
+}
+
 tr:last-child td {
   border-bottom: 0;
 }
@@ -295,7 +342,17 @@ tr:last-child td {
 }
 
 .sla-breach {
+  display: inline-block;
+  border: 1px solid rgba(255, 107, 107, 0.6);
+  border-radius: 999px;
+  padding: 3px 8px;
+  background: rgba(255, 107, 107, 0.14);
   color: var(--red);
+}
+
+.sla-overdue-row {
+  box-shadow: inset 3px 0 0 var(--red);
+  background: rgba(255, 107, 107, 0.045);
 }
 
 .breakdown,

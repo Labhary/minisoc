@@ -190,6 +190,47 @@ class BackendHardeningTests(unittest.TestCase):
             ["owner_changed", "severity_changed", "reopened"],
         )
 
+    def test_dashboard_bulk_actions_use_incident_lifecycle(self):
+        first = incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM", ip="203.0.113.20", user="analyst"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+        second = incident.update_incident(
+            self.alert("SSH_BRUTE_FORCE", "HIGH", ip="203.0.113.21", user="operator"),
+            [{"time": "10:01:00", "event": "failed_login"}],
+            success=False,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            owner_response = client.post(
+                "/incidents/bulk/owner",
+                data={
+                    "incident_ids": [first["id"], second["id"]],
+                    "owner": "tier3",
+                },
+            )
+            resolve_response = client.post(
+                "/incidents/bulk/resolve",
+                data={"incident_ids": [first["id"], second["id"]]},
+            )
+
+        self.assertEqual(owner_response.status_code, 200)
+        self.assertEqual(resolve_response.status_code, 200)
+        self.assertEqual(set(owner_response.get_json()["updated"]), {first["id"], second["id"]})
+        self.assertEqual(set(resolve_response.get_json()["updated"]), {first["id"], second["id"]})
+
+        first_loaded = incident.get_incident(first["id"])
+        second_loaded = incident.get_incident(second["id"])
+        self.assertEqual(first_loaded["owner"], "tier3")
+        self.assertEqual(second_loaded["owner"], "tier3")
+        self.assertEqual(first_loaded["status"], "RESOLVED")
+        self.assertEqual(second_loaded["status"], "RESOLVED")
+        self.assertEqual(first_loaded["history"][-1]["action"], "resolved")
+        self.assertEqual(first_loaded["notes"][-1]["note"], "Resolved from dashboard bulk action")
+
     def test_dashboard_data_pins_critical_incidents_and_exposes_ops_fields(self):
         critical = incident.update_incident(
             self.alert("HOST_COMPROMISE_CRITICAL", "CRITICAL", ip="203.0.113.11", user="root"),
@@ -237,6 +278,18 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertIn('id="severityChart"', html)
         self.assertIn('id="statusChart"', html)
         self.assertIn('id="incidentRows"', html)
+        self.assertIn('id="selectAllIncidents"', html)
+        self.assertIn('id="bulkAssignOwner"', html)
+        self.assertIn('id="bulkResolve"', html)
+        self.assertIn('id="exportCsv"', html)
+        self.assertIn("visible /", html)
+        self.assertIn("exportVisibleCsv", html)
+        self.assertIn('row.hidden = !visible', html)
+        self.assertIn('searchBox.addEventListener("input", filterRows)', html)
+        self.assertIn('ownerFilter.addEventListener("input", filterRows)', html)
+        self.assertIn('checkbox.checked = selectedIds.has(incident.id)', html)
+        self.assertIn('const selectedIds = selectedIncidentIdSet()', html)
+        self.assertNotIn('searchBox.addEventListener("keyup", filterRows)', html)
         self.assertIn("setInterval(refreshDashboard, 5000)", html)
         self.assertNotIn('http-equiv="refresh"', html)
 

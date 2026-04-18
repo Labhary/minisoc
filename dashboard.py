@@ -121,6 +121,56 @@ def update_severity(case_id):
     return redirect(url_for("incident_detail", case_id=case_id))
 
 
+@app.route("/incidents/bulk/owner", methods=["POST"])
+def bulk_assign_owner():
+    incident_ids = selected_incident_ids()
+    owner = request.form.get("owner", "")
+
+    if not incident_ids:
+        abort(400)
+
+    updated = []
+    missing = []
+    for incident_id in incident_ids:
+        incident = incident_service.assign_owner(incident_id, owner)
+        if incident:
+            updated.append(incident["id"])
+        else:
+            missing.append(incident_id)
+
+    return jsonify(updated=updated, missing=missing)
+
+
+@app.route("/incidents/bulk/resolve", methods=["POST"])
+def bulk_resolve_incidents():
+    incident_ids = selected_incident_ids()
+
+    if not incident_ids:
+        abort(400)
+
+    updated = []
+    missing = []
+    for incident_id in incident_ids:
+        incident = incident_service.resolve_incident(
+            incident_id,
+            note="Resolved from dashboard bulk action",
+        )
+        if incident:
+            updated.append(incident["id"])
+        else:
+            missing.append(incident_id)
+
+    return jsonify(updated=updated, missing=missing)
+
+
+def selected_incident_ids():
+    return [
+        incident_id.strip()
+        for incident_id in request.form.getlist("incident_ids")
+        if incident_id.strip()
+    ]
+
+
 def fetch_incidents(connection):
     rows = connection.execute(
         """
