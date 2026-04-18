@@ -4,16 +4,39 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>MiniSOC Dashboard</title>
+
+    <!-- Auto refresh every 5 sec -->
+    <meta http-equiv="refresh" content="5">
+
     <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+
+    <style>
+      .toolbar{
+        display:flex;
+        gap:10px;
+        margin:18px 0;
+        flex-wrap:wrap;
+      }
+
+      .toolbar input,.toolbar select{
+        padding:10px;
+        background:#111827;
+        color:white;
+        border:1px solid #334155;
+        border-radius:8px;
+      }
+    </style>
   </head>
+
   <body>
     <main class="shell">
+
       <header class="topbar">
         <div>
           <p class="eyebrow">MiniSOC</p>
           <h1>Security Operations Dashboard</h1>
         </div>
-        <div class="status-pill">SQLite live view</div>
+        <div class="status-pill">SQLite live view · Auto refresh 5s</div>
       </header>
 
       <section class="metrics">
@@ -21,28 +44,53 @@
           <span>Total incidents</span>
           <strong>{{ total_incidents }}</strong>
         </article>
+
         <article class="metric open">
           <span>Open</span>
-          <strong>{{ status_counts.get("OPEN", 0) }}</strong>
+          <strong>{{ status_counts.get("OPEN",0) }}</strong>
         </article>
+
         <article class="metric investigating">
           <span>Investigating</span>
-          <strong>{{ status_counts.get("INVESTIGATING", 0) }}</strong>
+          <strong>{{ status_counts.get("INVESTIGATING",0) }}</strong>
         </article>
+
         <article class="metric resolved">
           <span>Resolved</span>
-          <strong>{{ status_counts.get("RESOLVED", 0) }}</strong>
+          <strong>{{ status_counts.get("RESOLVED",0) }}</strong>
         </article>
       </section>
 
+      <!-- Search + Filters -->
+      <section class="toolbar">
+        <input type="text" id="searchBox" placeholder="Search Case / IP / User">
+
+        <select id="statusFilter">
+          <option value="">All Status</option>
+          <option value="OPEN">OPEN</option>
+          <option value="INVESTIGATING">INVESTIGATING</option>
+          <option value="RESOLVED">RESOLVED</option>
+        </select>
+
+        <select id="severityFilter">
+          <option value="">All Severity</option>
+          <option value="CRITICAL">CRITICAL</option>
+          <option value="HIGH">HIGH</option>
+          <option value="MEDIUM">MEDIUM</option>
+          <option value="LOW">LOW</option>
+        </select>
+      </section>
+
       <section class="grid">
+
         <article class="panel">
           <div class="panel-heading">
             <h2>Incident Queue</h2>
             <span>{{ incidents|length }} cases</span>
           </div>
+
           <div class="table-wrap">
-            <table>
+            <table id="incidentTable">
               <thead>
                 <tr>
                   <th>Case</th>
@@ -54,21 +102,18 @@
                   <th>Updated</th>
                 </tr>
               </thead>
+
               <tbody>
                 {% for incident in incidents %}
-                  <tr>
-                    <td><a href="{{ url_for('incident_detail', case_id=incident.id) }}">{{ incident.id }}</a></td>
-                    <td><span class="badge status-{{ incident.status|lower }}">{{ incident.status }}</span></td>
-                    <td><span class="badge severity-{{ incident.severity|lower }}">{{ incident.severity }}</span></td>
-                    <td>{{ incident.alert_type }}</td>
-                    <td>{{ incident.user }}</td>
-                    <td>{{ incident.ip }}</td>
-                    <td>{{ incident.last_update }}</td>
-                  </tr>
-                {% else %}
-                  <tr>
-                    <td colspan="7" class="empty">No incidents recorded.</td>
-                  </tr>
+                <tr>
+                  <td><a href="{{ url_for('incident_detail', case_id=incident.id) }}">{{ incident.id }}</a></td>
+                  <td class="status">{{ incident.status }}</td>
+                  <td class="severity">{{ incident.severity }}</td>
+                  <td>{{ incident.alert_type }}</td>
+                  <td class="user">{{ incident.user }}</td>
+                  <td class="ip">{{ incident.ip }}</td>
+                  <td>{{ incident.last_update }}</td>
+                </tr>
                 {% endfor %}
               </tbody>
             </table>
@@ -76,16 +121,18 @@
         </article>
 
         <aside class="stack">
+
           <article class="panel">
             <div class="panel-heading">
               <h2>Severity Breakdown</h2>
             </div>
+
             <div class="breakdown">
-              {% for severity in ["CRITICAL", "HIGH", "MEDIUM", "LOW"] %}
-                <div class="breakdown-row">
-                  <span class="badge severity-{{ severity|lower }}">{{ severity }}</span>
-                  <strong>{{ severity_counts.get(severity, 0) }}</strong>
-                </div>
+              {% for severity in ["CRITICAL","HIGH","MEDIUM","LOW"] %}
+              <div class="breakdown-row">
+                <span>{{ severity }}</span>
+                <strong>{{ severity_counts.get(severity,0) }}</strong>
+              </div>
               {% endfor %}
             </div>
           </article>
@@ -94,22 +141,75 @@
             <div class="panel-heading">
               <h2>Recent Alerts</h2>
             </div>
+
             <div class="alert-list">
               {% for alert in recent_alerts %}
-                <div class="alert-item">
-                  <div>
-                    <strong>{{ alert.type }}</strong>
-                    <span>{{ alert.user }} · {{ alert.ip }}</span>
-                  </div>
-                  <span class="badge severity-{{ alert.severity|lower }}">{{ alert.severity }}</span>
+              <div class="alert-item">
+                <div>
+                  <strong>{{ alert.type }}</strong>
+                  <span>{{ alert.user }} · {{ alert.ip }}</span>
                 </div>
-              {% else %}
-                <p class="empty">No alerts recorded.</p>
+                <span>{{ alert.severity }}</span>
+              </div>
               {% endfor %}
             </div>
           </article>
+
         </aside>
       </section>
+
     </main>
+
+    <script>
+    const searchBox = document.getElementById("searchBox");
+    const statusFilter = document.getElementById("statusFilter");
+    const severityFilter = document.getElementById("severityFilter");
+
+    function saveFilters() {
+      localStorage.setItem("soc_search", searchBox.value);
+      localStorage.setItem("soc_status", statusFilter.value);
+      localStorage.setItem("soc_severity", severityFilter.value);
+    }
+
+    function loadFilters() {
+      searchBox.value = localStorage.getItem("soc_search") || "";
+      statusFilter.value = localStorage.getItem("soc_status") || "";
+      severityFilter.value = localStorage.getItem("soc_severity") || "";
+    }
+
+    function filterRows() {
+      const rows = document.querySelectorAll("#incidentTable tbody tr");
+
+      rows.forEach(row => {
+        const text = row.innerText.toLowerCase();
+        const status = row.querySelector(".status").innerText.trim();
+        const severity = row.querySelector(".severity").innerText.trim();
+
+        const searchMatch =
+          text.includes(searchBox.value.toLowerCase());
+
+        const statusMatch =
+          !statusFilter.value || status === statusFilter.value;
+
+        const severityMatch =
+          !severityFilter.value || severity === severityFilter.value;
+
+        row.style.display =
+          (searchMatch && statusMatch && severityMatch)
+          ? ""
+          : "none";
+      });
+
+      saveFilters();
+    }
+
+    searchBox.addEventListener("keyup", filterRows);
+    statusFilter.addEventListener("change", filterRows);
+    severityFilter.addEventListener("change", filterRows);
+
+    loadFilters();
+    filterRows();
+</script>
+
   </body>
 </html>

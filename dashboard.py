@@ -1,17 +1,20 @@
 import json
 import sqlite3
+from datetime import datetime
 
-from flask import Flask, abort, render_template
+from flask import Flask, abort, render_template, request, redirect, url_for
 
 from core import alert as alert_store
 from core import incident_store
 
-
 app = Flask(__name__)
 
 
+def now():
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
 def get_connection():
-    # Preserve the existing JSON-to-SQLite migration path on first dashboard run.
     incident_store.load_incidents()
     alert_store.connect().close()
 
@@ -50,6 +53,88 @@ def incident_detail(case_id):
     return render_template("incident_detail.html", incident=incident)
 
 
+@app.route("/incidents/<case_id>/resolve", methods=["POST"])
+def resolve_incident(case_id):
+    with get_connection() as connection:
+        incident = fetch_incident(connection, case_id)
+        if not incident:
+            abort(404)
+
+        history = incident["history"]
+        history.append({
+            "time": now(),
+            "action": "resolved",
+            "message": "Resolved from dashboard",
+            "status": "RESOLVED",
+            "severity": incident["severity"],
+        })
+
+        connection.execute(
+            """
+            UPDATE incidents
+            SET status = ?, history = ?, last_update = ?
+            WHERE id = ? OR legacy_id = ?
+            """,
+            (
+                "RESOLVED",
+                json.dumps(history),
+                now(),
+                case_id,
+                case_id,
+            ),
+        )
+        connection.commit()
+
+    return redirect(url_for("incident_detail", case_id=case_id))
+
+
+@app.route("/incidents/<case_id>/note", methods=["POST"])
+def add_note(case_id):
+    note_text = request.form.get("note", "").strip()
+
+    if not note_text:
+        return redirect(url_for("incident_detail", case_id=case_id))
+
+    with get_connection() as connection:
+        incident = fetch_incident(connection, case_id)
+        if not incident:
+            abort(404)
+
+        notes = incident["notes"]
+        history = incident["history"]
+
+        notes.append({
+            "time": now(),
+            "note": note_text,
+        })
+
+        history.append({
+            "time": now(),
+            "action": "note",
+            "message": note_text,
+            "status": incident["status"],
+            "severity": incident["severity"],
+        })
+
+        connection.execute(
+            """
+            UPDATE incidents
+            SET notes = ?, history = ?, last_update = ?
+            WHERE id = ? OR legacy_id = ?
+            """,
+            (
+                json.dumps(notes),
+                json.dumps(history),
+                now(),
+                case_id,
+                case_id,
+            ),
+        )
+        connection.commit()
+
+    return redirect(url_for("incident_detail", case_id=case_id))
+
+
 def fetch_incidents(connection):
     rows = connection.execute(
         """
@@ -75,6 +160,7 @@ def fetch_incident(connection, case_id):
 
     if not row:
         return None
+
     return incident_from_row(row)
 
 
@@ -94,6 +180,7 @@ def fetch_recent_alerts(connection, limit=12):
         alert = dict(row)
         alert["payload"] = json.loads(alert["payload"])
         alerts.append(alert)
+
     return alerts
 
 
@@ -108,8 +195,7 @@ def incident_from_row(row):
 def count_by(items, field):
     counts = {}
     for item in items:
-        value = item[field]
-        counts[value] = counts.get(value, 0) + 1
+        counts[item[field]] = counts.get(item[field], 0) + 1
     return counts
 
 
