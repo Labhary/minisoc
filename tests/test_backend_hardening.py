@@ -5,6 +5,7 @@ from pathlib import Path
 from core import alert as alert_store
 from core import incident
 from core.parser import parse_line
+from dashboard import app as dashboard_app
 from detection.engine import process_event, reset_state as reset_detectors
 from investigation import correlation
 from investigation.timeline import add_event, reset_state as reset_timeline
@@ -74,6 +75,120 @@ class BackendHardeningTests(unittest.TestCase):
         incident.reset_persistence()
         incident.incidents.clear()
         self.assertEqual(incident.list_incidents(), [])
+
+    def test_incident_note_lifecycle_is_persisted(self):
+        created = incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        updated = incident.add_note(created["id"], "Checked source host")
+
+        self.assertEqual(updated["notes"][-1]["note"], "Checked source host")
+        self.assertEqual(updated["history"][-1]["action"], "note")
+        self.assertEqual(updated["history"][-1]["message"], "Checked source host")
+
+        incident.incidents.clear()
+        loaded = incident.get_incident(created["id"])
+        self.assertEqual(loaded["notes"][-1]["note"], "Checked source host")
+        self.assertEqual(loaded["history"][-1]["action"], "note")
+
+    def test_incident_owner_reopen_and_severity_lifecycle(self):
+        created = incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        assigned = incident.assign_owner(created["id"], "analyst1")
+        self.assertEqual(assigned["owner"], "analyst1")
+        self.assertEqual(assigned["history"][-1]["action"], "owner_changed")
+
+        severity_updated = incident.override_severity(created["id"], "CRITICAL")
+        self.assertEqual(severity_updated["severity"], "CRITICAL")
+        self.assertEqual(severity_updated["history"][-1]["action"], "severity_changed")
+        self.assertEqual(
+            severity_updated["history"][-1]["message"],
+            "Severity changed from MEDIUM to CRITICAL",
+        )
+
+        resolved = incident.resolve_incident(created["id"])
+        self.assertEqual(resolved["status"], "RESOLVED")
+
+        reopened = incident.reopen_incident(created["id"])
+        self.assertEqual(reopened["status"], "OPEN")
+        self.assertEqual(reopened["history"][-1]["action"], "reopened")
+
+        incident.incidents.clear()
+        loaded = incident.get_incident(created["id"])
+        self.assertEqual(loaded["owner"], "analyst1")
+        self.assertEqual(loaded["severity"], "CRITICAL")
+        self.assertEqual(loaded["status"], "OPEN")
+
+    def test_dashboard_note_and_resolve_use_incident_lifecycle(self):
+        created = incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            note_response = client.post(
+                f"/incidents/{created['id']}/note",
+                data={"note": "Dashboard analyst note"},
+            )
+            resolve_response = client.post(f"/incidents/{created['id']}/resolve")
+
+        self.assertEqual(note_response.status_code, 302)
+        self.assertEqual(resolve_response.status_code, 302)
+
+        loaded = incident.get_incident(created["id"])
+        self.assertEqual(loaded["status"], "RESOLVED")
+        self.assertEqual(
+            [note["note"] for note in loaded["notes"]],
+            ["Dashboard analyst note", "Resolved from dashboard"],
+        )
+        self.assertEqual(
+            [entry["action"] for entry in loaded["history"][-2:]],
+            ["note", "resolved"],
+        )
+
+    def test_dashboard_owner_reopen_and_severity_use_incident_lifecycle(self):
+        created = incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+        incident.resolve_incident(created["id"])
+
+        with dashboard_app.test_client() as client:
+            owner_response = client.post(
+                f"/incidents/{created['id']}/owner",
+                data={"owner": "tier2"},
+            )
+            severity_response = client.post(
+                f"/incidents/{created['id']}/severity",
+                data={"severity": "HIGH"},
+            )
+            reopen_response = client.post(f"/incidents/{created['id']}/reopen")
+
+        self.assertEqual(owner_response.status_code, 302)
+        self.assertEqual(severity_response.status_code, 302)
+        self.assertEqual(reopen_response.status_code, 302)
+
+        loaded = incident.get_incident(created["id"])
+        self.assertEqual(loaded["owner"], "tier2")
+        self.assertEqual(loaded["severity"], "HIGH")
+        self.assertEqual(loaded["status"], "OPEN")
+        self.assertEqual(
+            [entry["action"] for entry in loaded["history"][-3:]],
+            ["owner_changed", "severity_changed", "reopened"],
+        )
 
     def test_correlation_generation(self):
         correlation.reset_state()

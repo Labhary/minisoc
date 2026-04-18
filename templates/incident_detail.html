@@ -6,9 +6,10 @@
 <title>{{ incident.id }} · MiniSOC</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
 <style>
-textarea{
+textarea,
+input,
+select{
 width:100%;
-min-height:90px;
 padding:10px;
 background:#111827;
 color:white;
@@ -16,6 +17,7 @@ border:1px solid #334155;
 border-radius:8px;
 margin-top:10px;
 }
+textarea{min-height:90px;}
 button{
 padding:10px 14px;
 border:none;
@@ -25,6 +27,7 @@ margin-top:10px;
 margin-right:8px;
 }
 .resolve-btn{background:#16a34a;color:white;}
+.reopen-btn{background:#f59e0b;color:white;}
 .note-btn{background:#2563eb;color:white;}
 </style>
 </head>
@@ -51,15 +54,36 @@ margin-right:8px;
 <div><dt>Alert</dt><dd>{{ incident.alert_type }}</dd></div>
 <div><dt>Severity</dt><dd>{{ incident.severity }}</dd></div>
 <div><dt>Status</dt><dd>{{ incident.status }}</dd></div>
+<div><dt>Owner</dt><dd>{{ incident.owner or "Unassigned" }}</dd></div>
 <div><dt>User</dt><dd>{{ incident.user }}</dd></div>
 <div><dt>IP</dt><dd>{{ incident.ip }}</dd></div>
 <div><dt>Attempts</dt><dd>{{ incident.attempts }}</dd></div>
 <div><dt>Window</dt><dd>{{ incident.start }} - {{ incident.end }}</dd></div>
 </dl>
 
+<form method="post" action="{{ url_for('assign_owner', case_id=incident.id) }}">
+<input type="text" name="owner" value="{{ incident.owner }}" placeholder="Assign owner">
+<button class="note-btn">Update Owner</button>
+</form>
+
+<form method="post" action="{{ url_for('update_severity', case_id=incident.id) }}">
+<select name="severity">
+{% for severity in ["CRITICAL","HIGH","MEDIUM","LOW"] %}
+<option value="{{ severity }}" {% if incident.severity == severity %}selected{% endif %}>{{ severity }}</option>
+{% endfor %}
+</select>
+<button class="note-btn">Update Severity</button>
+</form>
+
 <form method="post" action="{{ url_for('resolve_incident', case_id=incident.id) }}">
 <button class="resolve-btn">Resolve Incident</button>
 </form>
+
+{% if incident.status == "RESOLVED" %}
+<form method="post" action="{{ url_for('reopen_incident', case_id=incident.id) }}">
+<button class="reopen-btn">Reopen Incident</button>
+</form>
+{% endif %}
 
 <form method="post" action="{{ url_for('add_note', case_id=incident.id) }}">
 <textarea name="note" placeholder="Write analyst note..."></textarea>

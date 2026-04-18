@@ -34,6 +34,7 @@ def init_db(connection):
             user TEXT NOT NULL,
             alert_type TEXT NOT NULL,
             severity TEXT NOT NULL,
+            owner TEXT NOT NULL DEFAULT '',
             start TEXT NOT NULL,
             end TEXT NOT NULL,
             attempts INTEGER NOT NULL,
@@ -46,7 +47,17 @@ def init_db(connection):
         )
         """
     )
+    ensure_owner_column(connection)
     connection.commit()
+
+
+def ensure_owner_column(connection):
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(incidents)").fetchall()
+    }
+    if "owner" not in columns:
+        connection.execute("ALTER TABLE incidents ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
 
 
 def load_incidents():
@@ -82,6 +93,7 @@ def save_incident(connection, incident):
         "user": incident["user"],
         "alert_type": incident["alert_type"],
         "severity": incident["severity"],
+        "owner": incident.get("owner", ""),
         "start": incident["start"],
         "end": incident["end"],
         "attempts": incident["attempts"],
@@ -102,7 +114,7 @@ def save_incident(connection, incident):
         connection.execute(
             """
             UPDATE incidents
-            SET legacy_id = ?, alert_type = ?, severity = ?, start = ?, end = ?,
+            SET legacy_id = ?, alert_type = ?, severity = ?, owner = ?, start = ?, end = ?,
                 attempts = ?, timeline = ?, status = ?, last_update = ?,
                 notes = ?, history = ?
             WHERE case_number = ?
@@ -111,6 +123,7 @@ def save_incident(connection, incident):
                 payload["legacy_id"],
                 payload["alert_type"],
                 payload["severity"],
+                payload["owner"],
                 payload["start"],
                 payload["end"],
                 payload["attempts"],
@@ -126,10 +139,10 @@ def save_incident(connection, incident):
         cursor = connection.execute(
             """
             INSERT INTO incidents (
-                legacy_id, ip, user, alert_type, severity, start, end, attempts,
+                legacy_id, ip, user, alert_type, severity, owner, start, end, attempts,
                 timeline, status, last_update, notes, history
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload["legacy_id"],
@@ -137,6 +150,7 @@ def save_incident(connection, incident):
                 payload["user"],
                 payload["alert_type"],
                 payload["severity"],
+                payload["owner"],
                 payload["start"],
                 payload["end"],
                 payload["attempts"],
@@ -164,6 +178,7 @@ def row_to_incident(row):
         "user": row["user"],
         "alert_type": row["alert_type"],
         "severity": row["severity"],
+        "owner": row["owner"],
         "start": row["start"],
         "end": row["end"],
         "attempts": row["attempts"],
@@ -192,6 +207,7 @@ def migrate_json_incidents():
             incident.setdefault("notes", [])
             incident.setdefault("history", [])
             incident.setdefault("timeline", [])
+            incident.setdefault("owner", "")
             incident.setdefault("last_update", current_time())
             incident["id"] = None
             save_incident(connection, incident)

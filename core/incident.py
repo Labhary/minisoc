@@ -74,9 +74,82 @@ def resolve_incident(incident_id, note="Resolved from CLI"):
         "note": note,
     })
     add_history(incident, "resolved", note, now)
-    incident_store.save_incident_record(incident)
-    incidents[(incident["ip"], incident["user"])] = incident
-    return incident
+    return persist_incident(incident)
+
+
+def add_note(incident_id, note):
+    incident = get_incident(incident_id)
+    if not incident:
+        return None
+
+    now = current_time()
+    incident.setdefault("notes", []).append({
+        "time": now,
+        "note": note,
+    })
+    add_history(incident, "note", note, now)
+    incident["last_update"] = now
+    return persist_incident(incident)
+
+
+def assign_owner(incident_id, owner):
+    incident = get_incident(incident_id)
+    if not incident:
+        return None
+
+    previous_owner = incident.get("owner", "")
+    owner = owner.strip()
+    now = current_time()
+    incident["owner"] = owner
+    incident["last_update"] = now
+
+    previous_label = previous_owner or "Unassigned"
+    owner_label = owner or "Unassigned"
+    if previous_owner != owner:
+        add_history(
+            incident,
+            "owner_changed",
+            f"Owner changed from {previous_label} to {owner_label}",
+            now,
+        )
+
+    return persist_incident(incident)
+
+
+def reopen_incident(incident_id, note="Reopened from dashboard"):
+    incident = get_incident(incident_id)
+    if not incident:
+        return None
+
+    now = current_time()
+    incident["status"] = "OPEN"
+    incident["last_update"] = now
+    add_history(incident, "reopened", note, now)
+    return persist_incident(incident)
+
+
+def override_severity(incident_id, severity):
+    if severity not in SEVERITY_RANK:
+        raise ValueError(f"Invalid severity: {severity}")
+
+    incident = get_incident(incident_id)
+    if not incident:
+        return None
+
+    previous_severity = incident["severity"]
+    now = current_time()
+    incident["severity"] = severity
+    incident["last_update"] = now
+
+    if previous_severity != severity:
+        add_history(
+            incident,
+            "severity_changed",
+            f"Severity changed from {previous_severity} to {severity}",
+            now,
+        )
+
+    return persist_incident(incident)
 
 
 def incident_status(alert, compromise):
@@ -159,6 +232,7 @@ def update_incident(alert, timeline, success, compromise):
             "timeline": timeline,
             "status": status,
             "last_update": now,
+            "owner": "",
             "notes": [],
             "history": []
         }
@@ -192,6 +266,12 @@ def update_incident(alert, timeline, success, compromise):
 
     incident_store.save_incident_record(incidents[key])
     return incidents[key]
+
+
+def persist_incident(incident):
+    incident_store.save_incident_record(incident)
+    incidents[(incident["ip"], incident["user"])] = incident
+    return incident
 
 
 def reset_persistence():

@@ -1,17 +1,13 @@
 import json
 import sqlite3
-from datetime import datetime
 
 from flask import Flask, abort, render_template, request, redirect, url_for
 
 from core import alert as alert_store
+from core import incident as incident_service
 from core import incident_store
 
 app = Flask(__name__)
-
-
-def now():
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
 def get_connection():
@@ -55,35 +51,9 @@ def incident_detail(case_id):
 
 @app.route("/incidents/<case_id>/resolve", methods=["POST"])
 def resolve_incident(case_id):
-    with get_connection() as connection:
-        incident = fetch_incident(connection, case_id)
-        if not incident:
-            abort(404)
-
-        history = incident["history"]
-        history.append({
-            "time": now(),
-            "action": "resolved",
-            "message": "Resolved from dashboard",
-            "status": "RESOLVED",
-            "severity": incident["severity"],
-        })
-
-        connection.execute(
-            """
-            UPDATE incidents
-            SET status = ?, history = ?, last_update = ?
-            WHERE id = ? OR legacy_id = ?
-            """,
-            (
-                "RESOLVED",
-                json.dumps(history),
-                now(),
-                case_id,
-                case_id,
-            ),
-        )
-        connection.commit()
+    incident = incident_service.resolve_incident(case_id, note="Resolved from dashboard")
+    if not incident:
+        abort(404)
 
     return redirect(url_for("incident_detail", case_id=case_id))
 
@@ -95,42 +65,42 @@ def add_note(case_id):
     if not note_text:
         return redirect(url_for("incident_detail", case_id=case_id))
 
-    with get_connection() as connection:
-        incident = fetch_incident(connection, case_id)
-        if not incident:
-            abort(404)
+    incident = incident_service.add_note(case_id, note_text)
+    if not incident:
+        abort(404)
 
-        notes = incident["notes"]
-        history = incident["history"]
+    return redirect(url_for("incident_detail", case_id=case_id))
 
-        notes.append({
-            "time": now(),
-            "note": note_text,
-        })
 
-        history.append({
-            "time": now(),
-            "action": "note",
-            "message": note_text,
-            "status": incident["status"],
-            "severity": incident["severity"],
-        })
+@app.route("/incidents/<case_id>/owner", methods=["POST"])
+def assign_owner(case_id):
+    owner = request.form.get("owner", "")
+    incident = incident_service.assign_owner(case_id, owner)
+    if not incident:
+        abort(404)
 
-        connection.execute(
-            """
-            UPDATE incidents
-            SET notes = ?, history = ?, last_update = ?
-            WHERE id = ? OR legacy_id = ?
-            """,
-            (
-                json.dumps(notes),
-                json.dumps(history),
-                now(),
-                case_id,
-                case_id,
-            ),
-        )
-        connection.commit()
+    return redirect(url_for("incident_detail", case_id=case_id))
+
+
+@app.route("/incidents/<case_id>/reopen", methods=["POST"])
+def reopen_incident(case_id):
+    incident = incident_service.reopen_incident(case_id)
+    if not incident:
+        abort(404)
+
+    return redirect(url_for("incident_detail", case_id=case_id))
+
+
+@app.route("/incidents/<case_id>/severity", methods=["POST"])
+def update_severity(case_id):
+    severity = request.form.get("severity", "")
+    try:
+        incident = incident_service.override_severity(case_id, severity)
+    except ValueError:
+        abort(400)
+
+    if not incident:
+        abort(404)
 
     return redirect(url_for("incident_detail", case_id=case_id))
 
@@ -138,7 +108,7 @@ def add_note(case_id):
 def fetch_incidents(connection):
     rows = connection.execute(
         """
-        SELECT id, legacy_id, ip, user, alert_type, severity, status, attempts,
+        SELECT id, legacy_id, ip, user, alert_type, severity, owner, status, attempts,
                start, end, last_update, timeline, notes, history
         FROM incidents
         ORDER BY last_update DESC, id DESC
@@ -150,7 +120,7 @@ def fetch_incidents(connection):
 def fetch_incident(connection, case_id):
     row = connection.execute(
         """
-        SELECT id, legacy_id, ip, user, alert_type, severity, status, attempts,
+        SELECT id, legacy_id, ip, user, alert_type, severity, owner, status, attempts,
                start, end, last_update, timeline, notes, history
         FROM incidents
         WHERE id = ? OR legacy_id = ?
