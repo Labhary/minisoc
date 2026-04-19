@@ -157,6 +157,31 @@ class BackendHardeningTests(unittest.TestCase):
             ["note", "resolved"],
         )
 
+    def test_incident_detail_shows_mitre_and_pdf_export(self):
+        created = incident.update_incident(
+            self.alert("SSH_BRUTE_FORCE", "HIGH"),
+            [{"time": "10:00:00", "event": "failed_login"}],
+            success=False,
+            compromise=False,
+        )
+        incident.assign_owner(created["id"], "tier1")
+        incident.add_note(created["id"], "Reviewed authentication source")
+
+        with dashboard_app.test_client() as client:
+            detail_response = client.get(f"/incidents/{created['id']}")
+            pdf_response = client.get(f"/incidents/{created['id']}/report.pdf")
+
+        detail_html = detail_response.get_data(as_text=True)
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertIn("Credential Access", detail_html)
+        self.assertIn("Export PDF Report", detail_html)
+
+        self.assertEqual(pdf_response.status_code, 200)
+        self.assertEqual(pdf_response.mimetype, "application/pdf")
+        self.assertTrue(pdf_response.data.startswith(b"%PDF-"))
+        self.assertIn(f"{created['id']}-report.pdf", pdf_response.headers["Content-Disposition"])
+        self.assertIn(b"MiniSOC Incident Report", pdf_response.data)
+
     def test_dashboard_owner_reopen_and_severity_use_incident_lifecycle(self):
         created = incident.update_incident(
             self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),

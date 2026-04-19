@@ -29,6 +29,15 @@ margin-right:8px;
 .resolve-btn{background:#16a34a;color:white;}
 .reopen-btn{background:#f59e0b;color:white;}
 .note-btn{background:#2563eb;color:white;}
+.report-btn{
+display:inline-block;
+padding:10px 14px;
+border-radius:8px;
+background:#0ea5e9;
+color:white;
+margin-top:10px;
+margin-right:8px;
+}
 </style>
 </head>
 
@@ -55,11 +64,14 @@ margin-right:8px;
 <div><dt>Severity</dt><dd>{{ incident.severity }}</dd></div>
 <div><dt>Status</dt><dd>{{ incident.status }}</dd></div>
 <div><dt>Owner</dt><dd>{{ incident.owner or "Unassigned" }}</dd></div>
+<div><dt>MITRE</dt><dd>{{ incident.mitre_tactic }}</dd></div>
 <div><dt>User</dt><dd>{{ incident.user }}</dd></div>
 <div><dt>IP</dt><dd>{{ incident.ip }}</dd></div>
 <div><dt>Attempts</dt><dd>{{ incident.attempts }}</dd></div>
 <div><dt>Window</dt><dd>{{ incident.start }} - {{ incident.end }}</dd></div>
 </dl>
+
+<a class="report-btn" href="{{ url_for('incident_report', case_id=incident.id) }}">Export PDF Report</a>
 
 <form method="post" action="{{ url_for('assign_owner', case_id=incident.id) }}">
 <input type="text" name="owner" value="{{ incident.owner }}" placeholder="Assign owner">

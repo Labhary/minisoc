@@ -1,14 +1,35 @@
 import json
 import sqlite3
 from datetime import datetime
+from io import BytesIO
+from textwrap import wrap
 
 from flask import Flask, abort, jsonify, render_template, request, redirect, url_for
+from flask import Response
 
 from core import alert as alert_store
 from core import incident as incident_service
 from core import incident_store
 
 app = Flask(__name__)
+
+MITRE_TACTICS = {
+    "PORT_SCAN": "Reconnaissance",
+    "MULTI_STAGE_INTRUSION": "Reconnaissance",
+    "SSH_BRUTE_FORCE": "Credential Access",
+    "SSH_BRUTE_FORCE_COMPROMISED": "Credential Access",
+    "INVALID_USER_SPRAY": "Credential Access",
+    "REPEATED_SUDO_FAILURES": "Credential Access",
+    "SUSPICIOUS_LOGIN_NEW_IP": "Initial Access",
+    "POSSIBLE_SESSION_HIJACK": "Lateral Movement",
+    "UNUSUAL_LOGIN_TIME": "Defense Evasion",
+    "PRIVILEGE_ESCALATION": "Privilege Escalation",
+    "HOST_COMPROMISE_CRITICAL": "Privilege Escalation",
+    "ACCOUNT_TAKEOVER_SUSPECTED": "Privilege Escalation",
+    "RECON_COMMAND_BURST": "Discovery",
+    "POSSIBLE_DATA_EXFILTRATION": "Exfiltration",
+    "DATA_EXFILTRATION": "Exfiltration",
+}
 
 
 def get_connection():
@@ -63,6 +84,23 @@ def incident_detail(case_id):
         abort(404)
 
     return render_template("incident_detail.html", incident=incident)
+
+
+@app.route("/incidents/<case_id>/report.pdf")
+def incident_report(case_id):
+    with get_connection() as connection:
+        incident = fetch_incident(connection, case_id)
+
+    if not incident:
+        abort(404)
+
+    pdf = build_incident_pdf(incident)
+    filename = f"{incident['id']}-report.pdf"
+    return Response(
+        pdf,
+        mimetype="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
 
 
 @app.route("/incidents/<case_id>/resolve", methods=["POST"])
@@ -229,6 +267,7 @@ def incident_from_row(row):
     incident["notes"] = json.loads(incident["notes"])
     incident["history"] = json.loads(incident["history"])
     incident["owner"] = incident.get("owner") or ""
+    incident["mitre_tactic"] = mitre_tactic(incident["alert_type"])
     incident["age_label"] = age_label(incident["last_update"])
     incident["sla_class"] = sla_class(incident)
     return incident
@@ -239,6 +278,101 @@ def count_by(items, field):
     for item in items:
         counts[item[field]] = counts.get(item[field], 0) + 1
     return counts
+
+
+def mitre_tactic(alert_type):
+    return MITRE_TACTICS.get(alert_type, "Unmapped")
+
+
+def build_incident_pdf(incident):
+    generated_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    lines = [
+        "MiniSOC Incident Report",
+        f"Generated: {generated_at}",
+        "",
+        f"Case ID: {incident['id']}",
+        f"Alert Type: {incident['alert_type']}",
+        f"MITRE ATT&CK Tactic: {incident['mitre_tactic']}",
+        f"Severity: {incident['severity']}",
+        f"Status: {incident['status']}",
+        f"Owner: {incident['owner'] or 'Unassigned'}",
+        f"User: {incident['user']}",
+        f"IP: {incident['ip']}",
+        "",
+        "Timeline",
+    ]
+
+    lines.extend(format_report_items(incident["timeline"], "event"))
+    lines.extend(["", "Notes"])
+    lines.extend(format_report_items(incident["notes"], "note"))
+    lines.extend(["", "History"])
+    lines.extend(format_report_items(incident["history"], "message", include_action=True))
+
+    return simple_pdf(lines)
+
+
+def format_report_items(items, message_key, include_action=False):
+    if not items:
+        return ["- None"]
+
+    lines = []
+    for item in items:
+        message = item.get(message_key, "")
+        if include_action:
+            message = f"{item.get('action', 'event')}: {message}"
+        lines.append(f"- {item.get('time', 'Unknown')}: {message}")
+    return lines
+
+
+def simple_pdf(lines):
+    escaped_lines = []
+    for line in lines:
+        wrapped = wrap(str(line), width=92) or [""]
+        escaped_lines.extend(wrapped)
+
+    content = BytesIO()
+    content.write(b"BT\n/F1 11 Tf\n14 TL\n50 780 Td\n")
+    first = True
+    for line in escaped_lines:
+        if not first:
+            content.write(b"T*\n")
+        first = False
+        content.write(f"({escape_pdf_text(line)}) Tj\n".encode("latin-1", errors="replace"))
+    content.write(b"ET\n")
+    stream = content.getvalue()
+
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(stream)).encode("ascii") + b" >>\nstream\n" + stream + b"endstream",
+    ]
+
+    pdf = BytesIO()
+    pdf.write(b"%PDF-1.4\n")
+    offsets = [0]
+    for index, obj in enumerate(objects, start=1):
+        offsets.append(pdf.tell())
+        pdf.write(f"{index} 0 obj\n".encode("ascii"))
+        pdf.write(obj)
+        pdf.write(b"\nendobj\n")
+
+    xref_offset = pdf.tell()
+    pdf.write(f"xref\n0 {len(objects) + 1}\n".encode("ascii"))
+    pdf.write(b"0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        pdf.write(f"{offset:010d} 00000 n \n".encode("ascii"))
+    pdf.write(
+        f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\n"
+        f"startxref\n{xref_offset}\n%%EOF\n".encode("ascii")
+    )
+    return pdf.getvalue()
+
+
+def escape_pdf_text(text):
+    return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
 def age_label(timestamp):
