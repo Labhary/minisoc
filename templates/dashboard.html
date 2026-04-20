@@ -152,6 +152,7 @@
                   <th>Disposition</th>
                   <th>Owner</th>
                   <th>Alert</th>
+                  <th>MITRE</th>
                   <th>User</th>
                   <th>IP</th>
                   <th>SLA</th>
@@ -170,6 +171,7 @@
                   <td class="disposition">{{ incident.disposition }}</td>
                   <td class="owner">{{ incident.owner or "Unassigned" }}</td>
                   <td>{{ incident.alert_type }}</td>
+                  <td>{{ incident.mitre.technique_id }} · {{ incident.mitre.technique_name }}</td>
                   <td class="user">{{ incident.user }}</td>
                   <td class="ip">{{ incident.ip }}</td>
                   <td class="sla {{ incident.sla_class }}">{{ incident.age_label }}</td>
@@ -330,6 +332,7 @@
           ["disposition", incident.disposition],
           ["owner", incident.owner || "Unassigned"],
           ["", incident.alert_type],
+          ["", `${incident.mitre.technique_id} · ${incident.mitre.technique_name}`],
           ["user", incident.user],
           ["ip", incident.ip],
         ].forEach(([className, value]) => {
@@ -458,7 +461,7 @@
     }
 
     function visibleCsvRows() {
-      const headers = ["Case", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "User", "IP", "SLA", "Updated"];
+      const headers = ["Case", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "SLA", "Updated"];
       const rows = Array.from(document.querySelectorAll("#incidentTable tbody tr"))
         .filter(row => !row.hidden)
         .map(row => Array.from(row.cells).slice(1).map(cell => cell.innerText.trim()));

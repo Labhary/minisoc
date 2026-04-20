@@ -13,22 +13,82 @@ from core import incident_store
 
 app = Flask(__name__)
 
-MITRE_TACTICS = {
-    "PORT_SCAN": "Reconnaissance",
-    "MULTI_STAGE_INTRUSION": "Reconnaissance",
-    "SSH_BRUTE_FORCE": "Credential Access",
-    "SSH_BRUTE_FORCE_COMPROMISED": "Credential Access",
-    "INVALID_USER_SPRAY": "Credential Access",
-    "REPEATED_SUDO_FAILURES": "Credential Access",
-    "SUSPICIOUS_LOGIN_NEW_IP": "Initial Access",
-    "POSSIBLE_SESSION_HIJACK": "Lateral Movement",
-    "UNUSUAL_LOGIN_TIME": "Defense Evasion",
-    "PRIVILEGE_ESCALATION": "Privilege Escalation",
-    "HOST_COMPROMISE_CRITICAL": "Privilege Escalation",
-    "ACCOUNT_TAKEOVER_SUSPECTED": "Privilege Escalation",
-    "RECON_COMMAND_BURST": "Discovery",
-    "POSSIBLE_DATA_EXFILTRATION": "Exfiltration",
-    "DATA_EXFILTRATION": "Exfiltration",
+MITRE_ATTACK = {
+    "PORT_SCAN": {
+        "tactic": "Reconnaissance",
+        "technique_id": "T1046",
+        "technique_name": "Network Service Discovery",
+    },
+    "MULTI_STAGE_INTRUSION": {
+        "tactic": "Reconnaissance",
+        "technique_id": "T1046",
+        "technique_name": "Network Service Discovery",
+    },
+    "SSH_BRUTE_FORCE": {
+        "tactic": "Credential Access",
+        "technique_id": "T1110",
+        "technique_name": "Brute Force",
+    },
+    "SSH_BRUTE_FORCE_COMPROMISED": {
+        "tactic": "Credential Access",
+        "technique_id": "T1110",
+        "technique_name": "Brute Force",
+    },
+    "INVALID_USER_SPRAY": {
+        "tactic": "Credential Access",
+        "technique_id": "T1110.003",
+        "technique_name": "Password Spraying",
+    },
+    "REPEATED_SUDO_FAILURES": {
+        "tactic": "Credential Access",
+        "technique_id": "T1110",
+        "technique_name": "Brute Force",
+    },
+    "SUSPICIOUS_LOGIN_NEW_IP": {
+        "tactic": "Initial Access",
+        "technique_id": "T1078",
+        "technique_name": "Valid Accounts",
+    },
+    "POSSIBLE_SESSION_HIJACK": {
+        "tactic": "Lateral Movement",
+        "technique_id": "T1563",
+        "technique_name": "Remote Service Session Hijacking",
+    },
+    "UNUSUAL_LOGIN_TIME": {
+        "tactic": "Defense Evasion",
+        "technique_id": "T1078",
+        "technique_name": "Valid Accounts",
+    },
+    "PRIVILEGE_ESCALATION": {
+        "tactic": "Privilege Escalation",
+        "technique_id": "T1548",
+        "technique_name": "Abuse Elevation Control Mechanism",
+    },
+    "HOST_COMPROMISE_CRITICAL": {
+        "tactic": "Privilege Escalation",
+        "technique_id": "T1548",
+        "technique_name": "Abuse Elevation Control Mechanism",
+    },
+    "ACCOUNT_TAKEOVER_SUSPECTED": {
+        "tactic": "Privilege Escalation",
+        "technique_id": "T1078",
+        "technique_name": "Valid Accounts",
+    },
+    "RECON_COMMAND_BURST": {
+        "tactic": "Discovery",
+        "technique_id": "T1087",
+        "technique_name": "Account Discovery",
+    },
+    "POSSIBLE_DATA_EXFILTRATION": {
+        "tactic": "Exfiltration",
+        "technique_id": "T1041",
+        "technique_name": "Exfiltration Over C2 Channel",
+    },
+    "DATA_EXFILTRATION": {
+        "tactic": "Exfiltration",
+        "technique_id": "T1041",
+        "technique_name": "Exfiltration Over C2 Channel",
+    },
 }
 
 
@@ -338,7 +398,10 @@ def incident_from_row(row):
     incident["triage_recommendation"] = incident.get("triage_recommendation") or "NEEDS_REVIEW"
     incident["disposition"] = incident.get("disposition") or "UNTRIAGED"
     incident["resolution_reason"] = incident.get("resolution_reason") or "UNSET"
-    incident["mitre_tactic"] = mitre_tactic(incident["alert_type"])
+    incident["mitre"] = mitre_attack(incident["alert_type"])
+    incident["mitre_tactic"] = incident["mitre"]["tactic"]
+    incident["mitre_technique_id"] = incident["mitre"]["technique_id"]
+    incident["mitre_technique_name"] = incident["mitre"]["technique_name"]
     incident["age_label"] = age_label(incident["last_update"])
     incident["sla_class"] = sla_class(incident)
     return incident
@@ -364,7 +427,18 @@ def suppression_health_counts():
 
 
 def mitre_tactic(alert_type):
-    return MITRE_TACTICS.get(alert_type, "Unmapped")
+    return mitre_attack(alert_type)["tactic"]
+
+
+def mitre_attack(alert_type):
+    return MITRE_ATTACK.get(
+        alert_type,
+        {
+            "tactic": "Unmapped",
+            "technique_id": "N/A",
+            "technique_name": "Unknown",
+        },
+    )
 
 
 def build_incident_pdf(incident):
@@ -376,6 +450,7 @@ def build_incident_pdf(incident):
         f"Case ID: {incident['id']}",
         f"Alert Type: {incident['alert_type']}",
         f"MITRE ATT&CK Tactic: {incident['mitre_tactic']}",
+        f"MITRE ATT&CK Technique: {incident['mitre_technique_id']} {incident['mitre_technique_name']}",
         f"Severity: {incident['severity']}",
         f"Status: {incident['status']}",
         f"Owner: {incident['owner'] or 'Unassigned'}",

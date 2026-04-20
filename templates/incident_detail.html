@@ -102,7 +102,8 @@ margin-right:8px;
 <div><dt>Triage</dt><dd>{{ incident.triage_recommendation }}</dd></div>
 <div><dt>Disposition</dt><dd>{{ incident.disposition }}</dd></div>
 <div><dt>Resolution Reason</dt><dd>{{ incident.resolution_reason }}</dd></div>
-<div><dt>MITRE</dt><dd>{{ incident.mitre_tactic }}</dd></div>
+<div><dt>MITRE Tactic</dt><dd>{{ incident.mitre.tactic }}</dd></div>
+<div><dt>MITRE Technique</dt><dd>{{ incident.mitre.technique_id }} · {{ incident.mitre.technique_name }}</dd></div>
 <div><dt>User</dt><dd>{{ incident.user }}</dd></div>
 <div><dt>IP</dt><dd>{{ incident.ip }}</dd></div>
 <div><dt>Attempts</dt><dd>{{ incident.attempts }}</dd></div>

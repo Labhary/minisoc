@@ -8,6 +8,7 @@ from core import alert as alert_store
 from core import incident
 from core.parser import parse_line
 from dashboard import app as dashboard_app
+from dashboard import mitre_attack
 from detection.engine import process_event, reset_state as reset_detectors
 from investigation import correlation
 from investigation.timeline import add_event, get_timeline, reset_state as reset_timeline
@@ -244,6 +245,40 @@ class BackendHardeningTests(unittest.TestCase):
             with self.subTest(alert_type=alert_type, severity=severity):
                 alert = self.alert(alert_type, severity)
                 self.assertEqual(incident.triage_recommendation(alert), expected)
+
+    def test_mitre_attack_known_alert_mappings(self):
+        cases = {
+            "SSH_BRUTE_FORCE": ("Credential Access", "T1110", "Brute Force"),
+            "SSH_BRUTE_FORCE_COMPROMISED": ("Credential Access", "T1110", "Brute Force"),
+            "PORT_SCAN": ("Reconnaissance", "T1046", "Network Service Discovery"),
+            "PRIVILEGE_ESCALATION": (
+                "Privilege Escalation",
+                "T1548",
+                "Abuse Elevation Control Mechanism",
+            ),
+            "SUSPICIOUS_LOGIN_NEW_IP": ("Initial Access", "T1078", "Valid Accounts"),
+            "MULTI_STAGE_INTRUSION": ("Reconnaissance", "T1046", "Network Service Discovery"),
+            "HOST_COMPROMISE_CRITICAL": (
+                "Privilege Escalation",
+                "T1548",
+                "Abuse Elevation Control Mechanism",
+            ),
+        }
+
+        for alert_type, expected in cases.items():
+            with self.subTest(alert_type=alert_type):
+                mapping = mitre_attack(alert_type)
+                self.assertEqual(
+                    (mapping["tactic"], mapping["technique_id"], mapping["technique_name"]),
+                    expected,
+                )
+
+    def test_mitre_attack_fallback_mapping(self):
+        mapping = mitre_attack("UNKNOWN_ALERT")
+
+        self.assertEqual(mapping["tactic"], "Unmapped")
+        self.assertEqual(mapping["technique_id"], "N/A")
+        self.assertEqual(mapping["technique_name"], "Unknown")
 
     def test_suppression_rule_persistence(self):
         rule = incident.create_suppression_rule(
@@ -749,6 +784,10 @@ class BackendHardeningTests(unittest.TestCase):
         detail_html = detail_response.get_data(as_text=True)
         self.assertEqual(detail_response.status_code, 200)
         self.assertIn("Credential Access", detail_html)
+        self.assertIn("MITRE Tactic", detail_html)
+        self.assertIn("MITRE Technique", detail_html)
+        self.assertIn("T1110", detail_html)
+        self.assertIn("Brute Force", detail_html)
         self.assertIn("Export PDF Report", detail_html)
         self.assertIn("Resolution Reason", detail_html)
         self.assertIn('name="resolution_reason"', detail_html)
@@ -760,6 +799,55 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertTrue(pdf_response.data.startswith(b"%PDF-"))
         self.assertIn(f"{created['id']}-report.pdf", pdf_response.headers["Content-Disposition"])
         self.assertIn(b"MiniSOC Incident Report", pdf_response.data)
+        self.assertIn(b"MITRE ATT&CK Technique: T1110 Brute Force", pdf_response.data)
+
+    def test_dashboard_renders_enriched_mitre_info(self):
+        incident.update_incident(
+            self.alert("SSH_BRUTE_FORCE", "HIGH"),
+            [{"time": "10:00:00", "event": "failed_login"}],
+            success=False,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            page_response = client.get("/")
+            data_response = client.get("/dashboard/data")
+
+        html = page_response.get_data(as_text=True)
+        self.assertEqual(page_response.status_code, 200)
+        self.assertIn("<th>MITRE</th>", html)
+        self.assertIn("T1110", html)
+        self.assertIn("Brute Force", html)
+        self.assertIn('["Case", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "SLA", "Updated"]', html)
+
+        payload = data_response.get_json()
+        self.assertEqual(payload["incidents"][0]["mitre"]["tactic"], "Credential Access")
+        self.assertEqual(payload["incidents"][0]["mitre"]["technique_id"], "T1110")
+        self.assertEqual(payload["incidents"][0]["mitre"]["technique_name"], "Brute Force")
+
+    def test_mitre_templates_do_not_render_duplicate_leftovers(self):
+        incident.update_incident(
+            self.alert("SSH_BRUTE_FORCE", "HIGH"),
+            [{"time": "10:00:00", "event": "failed_login"}],
+            success=False,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            dashboard_response = client.get("/")
+            detail_response = client.get("/incidents/CASE-000001")
+
+        dashboard_html = dashboard_response.get_data(as_text=True)
+        detail_html = detail_response.get_data(as_text=True)
+        self.assertEqual(
+            dashboard_html.count(
+                'const headers = ["Case", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "SLA", "Updated"];'
+            ),
+            1,
+        )
+        self.assertEqual(detail_html.count("<dt>MITRE Tactic</dt>"), 1)
+        self.assertEqual(detail_html.count("<dt>MITRE Technique</dt>"), 1)
+        self.assertNotIn("<dt>MITRE</dt>", detail_html)
 
     def test_incident_detail_activity_feed_renders_key_lifecycle_actions(self):
         created = incident.update_incident(
@@ -1101,7 +1189,7 @@ class BackendHardeningTests(unittest.TestCase):
             1,
         )
         self.assertEqual(
-            html.count('const headers = ["Case", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "User", "IP", "SLA", "Updated"];'),
+            html.count('const headers = ["Case", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "SLA", "Updated"];'),
             1,
         )
 
