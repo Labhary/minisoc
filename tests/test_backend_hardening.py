@@ -270,6 +270,88 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(len(rules), 1)
         self.assertEqual(rules[0]["source_incident_id"], "CASE-000001")
 
+    def test_suppression_rule_create_action_is_audited(self):
+        rule = incident.create_suppression_rule(
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "analyst",
+            "203.0.113.10",
+            source_incident_id="CASE-000001",
+            reason="Known scanner",
+            expires_at="2999-01-01 00:00:00",
+        )
+
+        audit = incident.list_suppression_audit()
+
+        self.assertEqual(len(audit), 1)
+        self.assertEqual(audit[0]["rule_id"], rule["id"])
+        self.assertEqual(audit[0]["action"], "created")
+        self.assertEqual(audit[0]["alert_type"], "SUSPICIOUS_LOGIN_NEW_IP")
+        self.assertEqual(audit[0]["user"], "analyst")
+        self.assertEqual(audit[0]["ip"], "203.0.113.10")
+        self.assertEqual(audit[0]["reason"], "Known scanner")
+        self.assertEqual(audit[0]["expires_at"], "2999-01-01 00:00:00")
+        self.assertEqual(audit[0]["source_incident_id"], "CASE-000001")
+
+    def test_suppression_rule_delete_action_is_audited(self):
+        rule = incident.create_suppression_rule(
+            "SSH_BRUTE_FORCE",
+            "operator",
+            "203.0.113.11",
+            reason="Temporary allowlist",
+        )
+
+        self.assertTrue(incident.delete_suppression_rule(rule["id"]))
+        audit = incident.list_suppression_audit()
+
+        self.assertEqual([entry["action"] for entry in audit], ["deleted", "created"])
+        self.assertEqual(audit[0]["rule_id"], rule["id"])
+        self.assertEqual(audit[0]["alert_type"], "SSH_BRUTE_FORCE")
+        self.assertEqual(audit[0]["user"], "operator")
+        self.assertEqual(audit[0]["ip"], "203.0.113.11")
+        self.assertEqual(audit[0]["reason"], "Temporary allowlist")
+
+    def test_suppression_rule_reason_and_expiration_default_for_existing_rows(self):
+        legacy_db = Path(self.tempdir.name) / "legacy-suppression.db"
+        with sqlite3.connect(legacy_db) as connection:
+            connection.execute(
+                """
+                CREATE TABLE suppression_rules (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    alert_type TEXT NOT NULL,
+                    user TEXT NOT NULL,
+                    ip TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    source_incident_id TEXT NOT NULL DEFAULT '',
+                    UNIQUE(alert_type, user, ip)
+                )
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO suppression_rules (
+                    alert_type, user, ip, created_at, source_incident_id
+                )
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    "SUSPICIOUS_LOGIN_NEW_IP",
+                    "analyst",
+                    "203.0.113.10",
+                    "2026-04-15 10:00:00",
+                    "CASE-000001",
+                ),
+            )
+            connection.commit()
+
+        incident.configure_database(legacy_db)
+        rules = incident.list_suppression_rules()
+
+        self.assertEqual(rules[0]["reason"], "")
+        self.assertEqual(rules[0]["expires_at"], "")
+        self.assertFalse(rules[0]["is_expired"])
+        self.assertEqual(rules[0]["status"], "ACTIVE")
+        self.assertIsNotNone(incident.is_alert_suppressed(self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM")))
+
     def test_suppression_rule_match_behavior_uses_exact_safe_scope(self):
         incident.create_suppression_rule(
             "SUSPICIOUS_LOGIN_NEW_IP",
@@ -286,6 +368,30 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertIsNone(incident.is_alert_suppressed(different_type))
         self.assertIsNone(incident.is_alert_suppressed(different_user))
         self.assertIsNone(incident.is_alert_suppressed(different_ip))
+
+    def test_suppression_rule_active_vs_expired_matching(self):
+        active = incident.create_suppression_rule(
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "analyst",
+            "203.0.113.10",
+            expires_at="2999-01-01 00:00:00",
+        )
+        expired = incident.create_suppression_rule(
+            "SSH_BRUTE_FORCE",
+            "operator",
+            "203.0.113.11",
+            expires_at="2000-01-01 00:00:00",
+        )
+
+        self.assertFalse(active["is_expired"])
+        self.assertTrue(expired["is_expired"])
+        self.assertEqual(expired["status"], "EXPIRED")
+        self.assertIsNotNone(incident.is_alert_suppressed(self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM")))
+        self.assertIsNone(
+            incident.is_alert_suppressed(
+                self.alert("SSH_BRUTE_FORCE", "HIGH", ip="203.0.113.11", user="operator")
+            )
+        )
 
     def test_suppressed_alert_does_not_create_or_update_incident(self):
         incident.create_suppression_rule(
@@ -330,6 +436,38 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(loaded["attempts"], 1)
         self.assertEqual(loaded["end"], "10:00:00")
 
+    def test_suppressed_alert_is_logged_with_rule_snapshot(self):
+        rule = incident.create_suppression_rule(
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "analyst",
+            "203.0.113.10",
+            source_incident_id="CASE-000001",
+            reason="Known scanner",
+            expires_at="2999-01-01 00:00:00",
+        )
+        alert = self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM")
+
+        updated = incident.update_incident(
+            alert,
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+        suppressed_alerts = incident.list_suppressed_alerts()
+
+        self.assertIsNone(updated)
+        self.assertEqual(len(suppressed_alerts), 1)
+        self.assertEqual(suppressed_alerts[0]["alert_type"], "SUSPICIOUS_LOGIN_NEW_IP")
+        self.assertEqual(suppressed_alerts[0]["severity"], "MEDIUM")
+        self.assertEqual(suppressed_alerts[0]["user"], "analyst")
+        self.assertEqual(suppressed_alerts[0]["ip"], "203.0.113.10")
+        self.assertEqual(suppressed_alerts[0]["timestamp"], "2026-04-15 10:00:00")
+        self.assertEqual(suppressed_alerts[0]["suppression_rule_id"], rule["id"])
+        self.assertEqual(suppressed_alerts[0]["suppression_rule_reason"], "Known scanner")
+        self.assertEqual(suppressed_alerts[0]["suppression_rule_expires_at"], "2999-01-01 00:00:00")
+        self.assertEqual(suppressed_alerts[0]["source_incident_id"], "CASE-000001")
+        self.assertEqual(suppressed_alerts[0]["payload"]["type"], "SUSPICIOUS_LOGIN_NEW_IP")
+
     def test_non_matching_alert_still_creates_and_updates_incident(self):
         incident.create_suppression_rule(
             "SUSPICIOUS_LOGIN_NEW_IP",
@@ -370,6 +508,61 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(updated["severity"], "CRITICAL")
         self.assertEqual(updated["status"], "INVESTIGATING")
 
+    def test_expired_suppression_rule_does_not_block_incident_creation_or_update(self):
+        incident.create_suppression_rule(
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "analyst",
+            "203.0.113.10",
+            expires_at="2000-01-01 00:00:00",
+        )
+
+        created = incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+        updated = incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "HIGH"),
+            [{"time": "10:01:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        self.assertIsNotNone(created)
+        self.assertEqual(updated["id"], created["id"])
+        self.assertEqual(updated["severity"], "HIGH")
+
+    def test_suppressed_alerts_page_loads_and_lists_entries(self):
+        incident.create_suppression_rule(
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "analyst",
+            "203.0.113.10",
+            reason="Known scanner",
+        )
+        incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            rules_response = client.get("/suppression-rules")
+            audit_response = client.get("/suppression-audit")
+            suppressed_response = client.get("/suppressed-alerts")
+
+        self.assertEqual(suppressed_response.status_code, 200)
+        self.assertIn('href="/suppressed-alerts"', rules_response.get_data(as_text=True))
+        self.assertIn('href="/suppressed-alerts"', audit_response.get_data(as_text=True))
+        html = suppressed_response.get_data(as_text=True)
+        self.assertIn("Suppressed Alerts", html)
+        self.assertIn("Suppressed Alert Log", html)
+        self.assertIn("SUSPICIOUS_LOGIN_NEW_IP", html)
+        self.assertIn("MEDIUM", html)
+        self.assertIn("Known scanner", html)
+        self.assertIn("203.0.113.10", html)
+
     def test_dashboard_can_create_suppression_rule_from_incident_detail(self):
         created = incident.update_incident(
             self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
@@ -380,10 +573,19 @@ class BackendHardeningTests(unittest.TestCase):
 
         with dashboard_app.test_client() as client:
             detail_response = client.get(f"/incidents/{created['id']}")
-            suppress_response = client.post(f"/incidents/{created['id']}/suppress")
+            suppress_response = client.post(
+                f"/incidents/{created['id']}/suppress",
+                data={
+                    "reason": "Known scanner",
+                    "expires_at": "2999-01-01 00:00:00",
+                },
+            )
 
         self.assertEqual(detail_response.status_code, 200)
-        self.assertIn("Suppress Matching Alerts", detail_response.get_data(as_text=True))
+        detail_html = detail_response.get_data(as_text=True)
+        self.assertIn("Suppress Matching Alerts", detail_html)
+        self.assertIn('name="reason"', detail_html)
+        self.assertIn('name="expires_at"', detail_html)
         self.assertEqual(suppress_response.status_code, 302)
 
         rules = incident.list_suppression_rules()
@@ -392,6 +594,110 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(rules[0]["user"], created["user"])
         self.assertEqual(rules[0]["ip"], created["ip"])
         self.assertEqual(rules[0]["source_incident_id"], created["id"])
+        self.assertEqual(rules[0]["reason"], "Known scanner")
+        self.assertEqual(rules[0]["expires_at"], "2999-01-01 00:00:00")
+        self.assertEqual(rules[0]["status"], "ACTIVE")
+
+    def test_suppression_rules_page_loads_and_is_linked(self):
+        with dashboard_app.test_client() as client:
+            page_response = client.get("/suppression-rules")
+            dashboard_response = client.get("/")
+
+        self.assertEqual(page_response.status_code, 200)
+        html = page_response.get_data(as_text=True)
+        self.assertIn("Suppression Rules", html)
+        self.assertIn("No suppression rules are active.", html)
+        self.assertIn(
+            'href="/suppression-rules"',
+            dashboard_response.get_data(as_text=True),
+        )
+
+    def test_suppression_audit_page_loads_and_lists_entries_newest_first(self):
+        first = incident.create_suppression_rule(
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "analyst",
+            "203.0.113.10",
+            reason="Known scanner",
+        )
+        incident.delete_suppression_rule(first["id"])
+
+        with dashboard_app.test_client() as client:
+            rules_response = client.get("/suppression-rules")
+            audit_response = client.get("/suppression-audit")
+
+        self.assertEqual(audit_response.status_code, 200)
+        self.assertIn('href="/suppression-audit"', rules_response.get_data(as_text=True))
+        html = audit_response.get_data(as_text=True)
+        self.assertIn("Suppression Audit", html)
+        self.assertIn("Rule Lifecycle", html)
+        self.assertIn("Known scanner", html)
+        self.assertIn("SUSPICIOUS_LOGIN_NEW_IP", html)
+        self.assertLess(html.index(">deleted<"), html.index(">created<"))
+
+    def test_suppression_rules_page_lists_rules(self):
+        created = incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+        incident.create_suppression_rule_from_incident(created["id"])
+
+        with dashboard_app.test_client() as client:
+            response = client.get("/suppression-rules")
+
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("SUSPICIOUS_LOGIN_NEW_IP", html)
+        self.assertIn("analyst", html)
+        self.assertIn("203.0.113.10", html)
+        self.assertIn(created["id"], html)
+        self.assertIn("Never", html)
+        self.assertIn("ACTIVE", html)
+        self.assertIn("Unsuppress", html)
+
+    def test_suppression_rule_delete_works(self):
+        rule = incident.create_suppression_rule(
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "analyst",
+            "203.0.113.10",
+        )
+
+        with dashboard_app.test_client() as client:
+            response = client.post(f"/suppression-rules/{rule['id']}/delete")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(incident.list_suppression_rules(), [])
+        self.assertFalse(incident.delete_suppression_rule(rule["id"]))
+
+    def test_deleted_suppression_rule_no_longer_suppresses_alerts(self):
+        rule = incident.create_suppression_rule(
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "analyst",
+            "203.0.113.10",
+        )
+        self.assertIsNotNone(
+            incident.update_incident(
+                self.alert("SSH_BRUTE_FORCE", "HIGH"),
+                [{"time": "10:00:00", "event": "failed_login"}],
+                success=False,
+                compromise=False,
+            )
+        )
+        self.assertTrue(incident.delete_suppression_rule(rule["id"]))
+
+        alert = self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM")
+        self.assertIsNone(incident.is_alert_suppressed(alert))
+        updated = incident.update_incident(
+            alert,
+            [{"time": "10:01:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        self.assertIsNotNone(updated)
+        self.assertEqual(updated["alert_type"], "SUSPICIOUS_LOGIN_NEW_IP")
+        self.assertEqual(updated["severity"], "HIGH")
 
     def test_dashboard_note_and_resolve_use_incident_lifecycle(self):
         created = incident.update_incident(
@@ -595,6 +901,73 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(payload["incidents"][0]["disposition"], "UNTRIAGED")
         self.assertEqual(payload["severity_counts"]["CRITICAL"], 1)
         self.assertEqual(payload["severity_counts"]["HIGH"], 1)
+
+    def test_dashboard_data_includes_suppression_health_counts(self):
+        incident.create_suppression_rule(
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "analyst",
+            "203.0.113.10",
+        )
+        incident.create_suppression_rule(
+            "SSH_BRUTE_FORCE",
+            "operator",
+            "203.0.113.11",
+            expires_at="2000-01-01 00:00:00",
+        )
+        incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            response = client.get("/dashboard/data")
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(
+            payload["suppression_health"],
+            {
+                "active_rules": 1,
+                "expired_rules": 1,
+                "suppressed_alerts": 1,
+            },
+        )
+
+    def test_dashboard_renders_suppression_health_counters(self):
+        incident.create_suppression_rule(
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "analyst",
+            "203.0.113.10",
+        )
+        incident.create_suppression_rule(
+            "SSH_BRUTE_FORCE",
+            "operator",
+            "203.0.113.11",
+            expires_at="2000-01-01 00:00:00",
+        )
+        incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            response = client.get("/")
+
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Active suppressions", html)
+        self.assertIn('id="activeSuppressionRules">1</strong>', html)
+        self.assertIn("Expired suppressions", html)
+        self.assertIn('id="expiredSuppressionRules">1</strong>', html)
+        self.assertIn("Suppressed alerts", html)
+        self.assertIn('id="suppressedAlertsCount">1</strong>', html)
+        self.assertIn("activeSuppressionRules.textContent = data.suppression_health.active_rules", html)
+        self.assertIn("expiredSuppressionRules.textContent = data.suppression_health.expired_rules", html)
+        self.assertIn("suppressedAlertsCount.textContent = data.suppression_health.suppressed_alerts", html)
 
     def test_dashboard_prioritizes_untriaged_incidents_before_severity(self):
         triaged_critical = incident.update_incident(

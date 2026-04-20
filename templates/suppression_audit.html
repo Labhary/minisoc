@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suppression Audit · MiniSOC</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+</head>
+
+<body>
+<main class="shell">
+
+<header class="topbar">
+<div>
+<p class="eyebrow"><a href="{{ url_for('index') }}">MiniSOC</a></p>
+<h1>Suppression Audit</h1>
+<a href="{{ url_for('suppression_rules') }}">Suppression Rules</a>
+<a href="{{ url_for('suppressed_alerts') }}">Suppressed Alerts</a>
+</div>
+<div class="status-pill">{{ entries|length }} entries</div>
+</header>
+
+<section class="grid">
+<article class="panel">
+<div class="panel-heading">
+<h2>Rule Lifecycle</h2>
+</div>
+
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Rule ID</th>
+<th>Action</th>
+<th>Alert Type</th>
+<th>User</th>
+<th>IP</th>
+<th>Reason</th>
+<th>Expires</th>
+<th>Source Incident</th>
+<th>Created</th>
+</tr>
+</thead>
+<tbody>
+{% for entry in entries %}
+<tr>
+<td>{{ entry.id }}</td>
+<td>{{ entry.rule_id or "-" }}</td>
+<td>{{ entry.action }}</td>
+<td>{{ entry.alert_type }}</td>
+<td>{{ entry.user }}</td>
+<td>{{ entry.ip }}</td>
+<td>{{ entry.reason or "-" }}</td>
+<td>{{ entry.expires_at or "Never" }}</td>
+<td>
+{% if entry.source_incident_id %}
+<a href="{{ url_for('incident_detail', case_id=entry.source_incident_id) }}">{{ entry.source_incident_id }}</a>
+{% else %}
+-
+{% endif %}
+</td>
+<td>{{ entry.created_at }}</td>
+</tr>
+{% else %}
+<tr>
+<td colspan="10">No suppression audit entries yet.</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</article>
+</section>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suppression Rules · MiniSOC</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+<style>
+button{
+padding:10px 14px;
+border:none;
+border-radius:8px;
+cursor:pointer;
+background:#dc2626;
+color:white;
+}
+</style>
+</head>
+
+<body>
+<main class="shell">
+
+<header class="topbar">
+<div>
+<p class="eyebrow"><a href="{{ url_for('index') }}">MiniSOC</a></p>
+<h1>Suppression Rules</h1>
+<a href="{{ url_for('suppression_audit') }}">Audit Trail</a>
+<a href="{{ url_for('suppressed_alerts') }}">Suppressed Alerts</a>
+</div>
+<div class="status-pill">{{ rules|length }} active</div>
+</header>
+
+<section class="grid">
+<article class="panel">
+<div class="panel-heading">
+<h2>Active Blind Spots</h2>
+</div>
+
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Alert Type</th>
+<th>User</th>
+<th>IP</th>
+<th>Created</th>
+<th>Reason</th>
+<th>Expires</th>
+<th>Status</th>
+<th>Source Incident</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+{% for rule in rules %}
+<tr>
+<td>{{ rule.id }}</td>
+<td>{{ rule.alert_type }}</td>
+<td>{{ rule.user }}</td>
+<td>{{ rule.ip }}</td>
+<td>{{ rule.created_at }}</td>
+<td>{{ rule.reason or "-" }}</td>
+<td>{{ rule.expires_at or "Never" }}</td>
+<td>{{ rule.status }}</td>
+<td>
+{% if rule.source_incident_id %}
+<a href="{{ url_for('incident_detail', case_id=rule.source_incident_id) }}">{{ rule.source_incident_id }}</a>
+{% else %}
+-
+{% endif %}
+</td>
+<td>
+<form method="post" action="{{ url_for('delete_suppression_rule', rule_id=rule.id) }}">
+<button>Unsuppress</button>
+</form>
+</td>
+</tr>
+{% else %}
+<tr>
+<td colspan="10">No suppression rules are active.</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</article>
+</section>
+
+</main>
+</body>
+</html>

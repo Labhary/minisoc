@@ -59,13 +59,49 @@ def init_db(connection):
             ip TEXT NOT NULL,
             created_at TEXT NOT NULL,
             source_incident_id TEXT NOT NULL DEFAULT '',
+            reason TEXT NOT NULL DEFAULT '',
+            expires_at TEXT NOT NULL DEFAULT '',
             UNIQUE(alert_type, user, ip)
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS suppression_audit (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            rule_id INTEGER,
+            action TEXT NOT NULL,
+            alert_type TEXT NOT NULL,
+            user TEXT NOT NULL,
+            ip TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            expires_at TEXT NOT NULL DEFAULT '',
+            source_incident_id TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS suppressed_alerts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            alert_type TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            user TEXT NOT NULL,
+            ip TEXT NOT NULL,
+            timestamp TEXT NOT NULL,
+            suppression_rule_id INTEGER,
+            suppression_rule_reason TEXT NOT NULL DEFAULT '',
+            suppression_rule_expires_at TEXT NOT NULL DEFAULT '',
+            source_incident_id TEXT NOT NULL DEFAULT '',
+            payload TEXT NOT NULL
         )
         """
     )
     ensure_owner_column(connection)
     ensure_triage_columns(connection)
     ensure_resolution_reason_column(connection)
+    ensure_suppression_rule_columns(connection)
     connection.commit()
 
 
@@ -104,6 +140,17 @@ def ensure_resolution_reason_column(connection):
         )
 
 
+def ensure_suppression_rule_columns(connection):
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(suppression_rules)").fetchall()
+    }
+    if "reason" not in columns:
+        connection.execute("ALTER TABLE suppression_rules ADD COLUMN reason TEXT NOT NULL DEFAULT ''")
+    if "expires_at" not in columns:
+        connection.execute("ALTER TABLE suppression_rules ADD COLUMN expires_at TEXT NOT NULL DEFAULT ''")
+
+
 def load_incidents():
     if not DB_FILE.exists():
         migrate_json_incidents()
@@ -130,37 +177,41 @@ def save_incident_record(incident):
         save_incident(connection, incident)
 
 
-def create_suppression_rule(alert_type, user, ip, source_incident_id=""):
+def create_suppression_rule(alert_type, user, ip, source_incident_id="", reason="", expires_at=""):
     created_at = current_time()
     with connect() as connection:
-        connection.execute(
+        cursor = connection.execute(
             """
             INSERT OR IGNORE INTO suppression_rules (
-                alert_type, user, ip, created_at, source_incident_id
+                alert_type, user, ip, created_at, source_incident_id, reason, expires_at
             )
-            VALUES (?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (alert_type, user, ip, created_at, source_incident_id),
+            (alert_type, user, ip, created_at, source_incident_id, reason, expires_at),
         )
-        connection.commit()
 
         row = connection.execute(
             """
-            SELECT id, alert_type, user, ip, created_at, source_incident_id
+            SELECT id, alert_type, user, ip, created_at, source_incident_id, reason, expires_at
             FROM suppression_rules
             WHERE alert_type = ? AND user = ? AND ip = ?
             """,
             (alert_type, user, ip),
         ).fetchone()
 
-    return suppression_rule_from_row(row)
+        rule = suppression_rule_from_row(row)
+        if cursor.rowcount:
+            record_suppression_audit(connection, rule, "created")
+        connection.commit()
+
+    return rule
 
 
 def suppression_rule_matches(alert):
     with connect() as connection:
         row = connection.execute(
             """
-            SELECT id, alert_type, user, ip, created_at, source_incident_id
+            SELECT id, alert_type, user, ip, created_at, source_incident_id, reason, expires_at
             FROM suppression_rules
             WHERE alert_type = ? AND user = ? AND ip = ?
             """,
@@ -169,14 +220,18 @@ def suppression_rule_matches(alert):
 
     if not row:
         return None
-    return suppression_rule_from_row(row)
+
+    rule = suppression_rule_from_row(row)
+    if rule["is_expired"]:
+        return None
+    return rule
 
 
 def list_suppression_rules():
     with connect() as connection:
         rows = connection.execute(
             """
-            SELECT id, alert_type, user, ip, created_at, source_incident_id
+            SELECT id, alert_type, user, ip, created_at, source_incident_id, reason, expires_at
             FROM suppression_rules
             ORDER BY created_at DESC, id DESC
             """
@@ -185,7 +240,144 @@ def list_suppression_rules():
     return [suppression_rule_from_row(row) for row in rows]
 
 
+def delete_suppression_rule(rule_id):
+    with connect() as connection:
+        row = connection.execute(
+            """
+            SELECT id, alert_type, user, ip, created_at, source_incident_id, reason, expires_at
+            FROM suppression_rules
+            WHERE id = ?
+            """,
+            (rule_id,),
+        ).fetchone()
+        if not row:
+            return False
+
+        rule = suppression_rule_from_row(row)
+        cursor = connection.execute(
+            "DELETE FROM suppression_rules WHERE id = ?",
+            (rule_id,),
+        )
+        if cursor.rowcount:
+            record_suppression_audit(connection, rule, "deleted")
+        connection.commit()
+
+    return cursor.rowcount > 0
+
+
+def list_suppression_audit():
+    with connect() as connection:
+        rows = connection.execute(
+            """
+            SELECT id, rule_id, action, alert_type, user, ip, reason, expires_at,
+                   source_incident_id, created_at
+            FROM suppression_audit
+            ORDER BY id DESC
+            """
+        ).fetchall()
+
+    return [suppression_audit_from_row(row) for row in rows]
+
+
+def record_suppressed_alert(alert, rule):
+    with connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO suppressed_alerts (
+                alert_type, severity, user, ip, timestamp, suppression_rule_id,
+                suppression_rule_reason, suppression_rule_expires_at,
+                source_incident_id, payload
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                alert["type"],
+                alert["severity"],
+                alert["user"],
+                alert["ip"],
+                alert["timestamp"],
+                rule.get("id"),
+                rule.get("reason", ""),
+                rule.get("expires_at", ""),
+                rule.get("source_incident_id", ""),
+                json.dumps(alert),
+            ),
+        )
+        connection.commit()
+
+
+def list_suppressed_alerts():
+    with connect() as connection:
+        rows = connection.execute(
+            """
+            SELECT id, alert_type, severity, user, ip, timestamp,
+                   suppression_rule_id, suppression_rule_reason,
+                   suppression_rule_expires_at, source_incident_id, payload
+            FROM suppressed_alerts
+            ORDER BY id DESC
+            """
+        ).fetchall()
+
+    return [suppressed_alert_from_row(row) for row in rows]
+
+
+def suppressed_alert_from_row(row):
+    return {
+        "id": row["id"],
+        "alert_type": row["alert_type"],
+        "severity": row["severity"],
+        "user": row["user"],
+        "ip": row["ip"],
+        "timestamp": row["timestamp"],
+        "suppression_rule_id": row["suppression_rule_id"],
+        "suppression_rule_reason": row["suppression_rule_reason"] or "",
+        "suppression_rule_expires_at": row["suppression_rule_expires_at"] or "",
+        "source_incident_id": row["source_incident_id"] or "",
+        "payload": json.loads(row["payload"]),
+    }
+
+
+def record_suppression_audit(connection, rule, action):
+    connection.execute(
+        """
+        INSERT INTO suppression_audit (
+            rule_id, action, alert_type, user, ip, reason, expires_at,
+            source_incident_id, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            rule["id"],
+            action,
+            rule["alert_type"],
+            rule["user"],
+            rule["ip"],
+            rule.get("reason", ""),
+            rule.get("expires_at", ""),
+            rule.get("source_incident_id", ""),
+            current_time(),
+        ),
+    )
+
+
+def suppression_audit_from_row(row):
+    return {
+        "id": row["id"],
+        "rule_id": row["rule_id"],
+        "action": row["action"],
+        "alert_type": row["alert_type"],
+        "user": row["user"],
+        "ip": row["ip"],
+        "reason": row["reason"] or "",
+        "expires_at": row["expires_at"] or "",
+        "source_incident_id": row["source_incident_id"] or "",
+        "created_at": row["created_at"],
+    }
+
+
 def suppression_rule_from_row(row):
+    expires_at = row["expires_at"] or ""
+    is_expired = suppression_rule_is_expired(expires_at)
     return {
         "id": row["id"],
         "alert_type": row["alert_type"],
@@ -193,7 +385,26 @@ def suppression_rule_from_row(row):
         "ip": row["ip"],
         "created_at": row["created_at"],
         "source_incident_id": row["source_incident_id"],
+        "reason": row["reason"] or "",
+        "expires_at": expires_at,
+        "is_expired": is_expired,
+        "status": "EXPIRED" if is_expired else "ACTIVE",
     }
+
+
+def suppression_rule_is_expired(expires_at):
+    if not expires_at:
+        return False
+
+    try:
+        expires = datetime.strptime(expires_at, "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        try:
+            expires = datetime.strptime(expires_at, "%Y-%m-%d")
+        except ValueError:
+            return False
+
+    return expires <= datetime.now()
 
 
 def save_incident(connection, incident):
@@ -344,8 +555,12 @@ def reset_persistence():
     with connect() as connection:
         connection.execute("DELETE FROM incidents")
         connection.execute("DELETE FROM suppression_rules")
+        connection.execute("DELETE FROM suppression_audit")
+        connection.execute("DELETE FROM suppressed_alerts")
         connection.execute("DELETE FROM sqlite_sequence WHERE name = 'incidents'")
         connection.execute("DELETE FROM sqlite_sequence WHERE name = 'suppression_rules'")
+        connection.execute("DELETE FROM sqlite_sequence WHERE name = 'suppression_audit'")
+        connection.execute("DELETE FROM sqlite_sequence WHERE name = 'suppressed_alerts'")
         connection.commit()
 
 

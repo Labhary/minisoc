@@ -48,6 +48,7 @@ margin-right:8px;
 <div>
 <p class="eyebrow"><a href="{{ url_for('index') }}">MiniSOC</a></p>
 <h1>{{ incident.id }}</h1>
+<a href="{{ url_for('suppression_rules') }}">Suppression Rules</a>
 </div>
 <div class="status-pill">{{ incident.status }}</div>
 </header>
@@ -100,6 +101,8 @@ margin-right:8px;
 </form>
 
 <form method="post" action="{{ url_for('suppress_incident_pattern', case_id=incident.id) }}">
+<input type="text" name="reason" placeholder="Suppression reason">
+<input type="text" name="expires_at" placeholder="Expires at YYYY-MM-DD or YYYY-MM-DD HH:MM:SS">
 <button class="note-btn">Suppress Matching Alerts</button>
 </form>
 

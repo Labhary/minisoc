@@ -49,6 +49,7 @@ def index():
 
     status_counts = count_by(incidents, "status")
     severity_counts = count_by(incidents, "severity")
+    suppression_health = suppression_health_counts()
 
     return render_template(
         "dashboard.html",
@@ -57,6 +58,7 @@ def index():
         total_incidents=len(incidents),
         status_counts=status_counts,
         severity_counts=severity_counts,
+        suppression_health=suppression_health,
     )
 
 
@@ -72,7 +74,32 @@ def dashboard_data():
         total_incidents=len(incidents),
         status_counts=count_by(incidents, "status"),
         severity_counts=count_by(incidents, "severity"),
+        suppression_health=suppression_health_counts(),
     )
+
+
+@app.route("/suppression-rules")
+def suppression_rules():
+    rules = incident_service.list_suppression_rules()
+    return render_template("suppression_rules.html", rules=rules)
+
+
+@app.route("/suppression-audit")
+def suppression_audit():
+    entries = incident_service.list_suppression_audit()
+    return render_template("suppression_audit.html", entries=entries)
+
+
+@app.route("/suppressed-alerts")
+def suppressed_alerts():
+    alerts = incident_service.list_suppressed_alerts()
+    return render_template("suppressed_alerts.html", alerts=alerts)
+
+
+@app.route("/suppression-rules/<int:rule_id>/delete", methods=["POST"])
+def delete_suppression_rule(rule_id):
+    incident_service.delete_suppression_rule(rule_id)
+    return redirect(url_for("suppression_rules"))
 
 
 @app.route("/incidents/<case_id>")
@@ -184,7 +211,13 @@ def update_disposition(case_id):
 
 @app.route("/incidents/<case_id>/suppress", methods=["POST"])
 def suppress_incident_pattern(case_id):
-    rule = incident_service.create_suppression_rule_from_incident(case_id)
+    reason = request.form.get("reason", "").strip()
+    expires_at = request.form.get("expires_at", "").strip()
+    rule = incident_service.create_suppression_rule_from_incident(
+        case_id,
+        reason=reason,
+        expires_at=expires_at,
+    )
     if not rule:
         abort(404)
 
@@ -316,6 +349,18 @@ def count_by(items, field):
     for item in items:
         counts[item[field]] = counts.get(item[field], 0) + 1
     return counts
+
+
+def suppression_health_counts():
+    rules = incident_service.list_suppression_rules()
+    suppressed_alerts = incident_service.list_suppressed_alerts()
+    active_rules = sum(1 for rule in rules if not rule["is_expired"])
+    expired_rules = sum(1 for rule in rules if rule["is_expired"])
+    return {
+        "active_rules": active_rules,
+        "expired_rules": expired_rules,
+        "suppressed_alerts": len(suppressed_alerts),
+    }
 
 
 def mitre_tactic(alert_type):

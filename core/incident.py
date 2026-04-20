@@ -69,20 +69,38 @@ def list_suppression_rules():
     return incident_store.list_suppression_rules()
 
 
+def list_suppression_audit():
+    return incident_store.list_suppression_audit()
+
+
+def list_suppressed_alerts():
+    return incident_store.list_suppressed_alerts()
+
+
+def delete_suppression_rule(rule_id):
+    return incident_store.delete_suppression_rule(rule_id)
+
+
 def is_alert_suppressed(alert):
     return incident_store.suppression_rule_matches(alert)
 
 
-def create_suppression_rule(alert_type, user, ip, source_incident_id=""):
+def record_suppressed_alert(alert, rule):
+    incident_store.record_suppressed_alert(alert, rule)
+
+
+def create_suppression_rule(alert_type, user, ip, source_incident_id="", reason="", expires_at=""):
     return incident_store.create_suppression_rule(
         alert_type,
         user,
         ip,
         source_incident_id=source_incident_id,
+        reason=reason,
+        expires_at=expires_at,
     )
 
 
-def create_suppression_rule_from_incident(incident_id):
+def create_suppression_rule_from_incident(incident_id, reason="", expires_at=""):
     incident = get_incident(incident_id)
     if not incident:
         return None
@@ -92,6 +110,8 @@ def create_suppression_rule_from_incident(incident_id):
         incident["user"],
         incident["ip"],
         source_incident_id=incident["id"],
+        reason=reason,
+        expires_at=expires_at,
     )
 
 
@@ -308,7 +328,9 @@ def history_entry_source(entry):
 
 
 def update_incident(alert, timeline, success, compromise):
-    if is_alert_suppressed(alert):
+    suppression_rule = is_alert_suppressed(alert)
+    if suppression_rule:
+        record_suppressed_alert(alert, suppression_rule)
         return None
 
     key = get_incident_key(alert)

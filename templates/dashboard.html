@@ -15,6 +15,7 @@
         <div>
           <p class="eyebrow">MiniSOC</p>
           <h1>Security Operations Dashboard</h1>
+          <a href="{{ url_for('suppression_rules') }}">Suppression Rules</a>
         </div>
         <div class="status-pill">SQLite live view · Live refresh 5s</div>
       </header>
@@ -38,6 +39,21 @@
         <article class="metric resolved">
           <span>Resolved</span>
           <strong data-metric-status="RESOLVED">{{ status_counts.get("RESOLVED",0) }}</strong>
+        </article>
+
+        <article class="metric">
+          <span>Active suppressions</span>
+          <strong id="activeSuppressionRules">{{ suppression_health.active_rules }}</strong>
+        </article>
+
+        <article class="metric">
+          <span>Expired suppressions</span>
+          <strong id="expiredSuppressionRules">{{ suppression_health.expired_rules }}</strong>
+        </article>
+
+        <article class="metric">
+          <span>Suppressed alerts</span>
+          <strong id="suppressedAlertsCount">{{ suppression_health.suppressed_alerts }}</strong>
         </article>
       </section>
 
@@ -214,6 +230,9 @@
     const incidentRows = document.getElementById("incidentRows");
     const recentAlerts = document.getElementById("recentAlerts");
     const totalIncidents = document.getElementById("totalIncidents");
+    const activeSuppressionRules = document.getElementById("activeSuppressionRules");
+    const expiredSuppressionRules = document.getElementById("expiredSuppressionRules");
+    const suppressedAlertsCount = document.getElementById("suppressedAlertsCount");
     const incidentCount = document.getElementById("incidentCount");
     const selectAllIncidents = document.getElementById("selectAllIncidents");
     const bulkOwner = document.getElementById("bulkOwner");
@@ -356,6 +375,9 @@
 
     function updateCounts(data) {
       totalIncidents.textContent = data.total_incidents;
+      activeSuppressionRules.textContent = data.suppression_health.active_rules;
+      expiredSuppressionRules.textContent = data.suppression_health.expired_rules;
+      suppressedAlertsCount.textContent = data.suppression_health.suppressed_alerts;
 
       document.querySelectorAll("[data-metric-status]").forEach(node => {
         node.textContent = data.status_counts[node.dataset.metricStatus] || 0;
