@@ -761,6 +761,74 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertIn(f"{created['id']}-report.pdf", pdf_response.headers["Content-Disposition"])
         self.assertIn(b"MiniSOC Incident Report", pdf_response.data)
 
+    def test_incident_detail_activity_feed_renders_key_lifecycle_actions(self):
+        created = incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+        incident.assign_owner(created["id"], "tier1")
+        incident.override_severity(created["id"], "HIGH")
+        incident.update_disposition(created["id"], "BENIGN_POSITIVE")
+        incident.resolve_incident(created["id"], resolution_reason="AUTHORIZED_ACTIVITY")
+        incident.reopen_incident(created["id"])
+
+        with dashboard_app.test_client() as client:
+            response = client.get(f"/incidents/{created['id']}")
+
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Incident Activity", html)
+        self.assertIn("Incident Created", html)
+        self.assertIn("Owner Changed", html)
+        self.assertIn("Severity Changed", html)
+        self.assertIn("Disposition Changed", html)
+        self.assertIn("Resolved", html)
+        self.assertIn("Reopened", html)
+        self.assertIn("Owner changed from Unassigned to tier1", html)
+        self.assertIn("Severity changed from MEDIUM to HIGH", html)
+        self.assertIn("Disposition changed from UNTRIAGED to BENIGN_POSITIVE", html)
+
+    def test_incident_detail_keeps_notes_visible_and_distinct(self):
+        created = incident.update_incident(
+            self.alert("SSH_BRUTE_FORCE", "HIGH"),
+            [{"time": "10:00:00", "event": "failed_login"}],
+            success=False,
+            compromise=False,
+        )
+        incident.add_note(created["id"], "Analyst verified VPN source")
+
+        with dashboard_app.test_client() as client:
+            response = client.get(f"/incidents/{created['id']}")
+
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Analyst Notes", html)
+        self.assertIn("Analyst verified VPN source", html)
+        self.assertIn("Incident Activity", html)
+        self.assertIn("Analyst Note", html)
+
+    def test_incident_detail_activity_summary_counts_render(self):
+        created = incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+        incident.add_note(created["id"], "First analyst note")
+        incident.add_note(created["id"], "Second analyst note")
+
+        with dashboard_app.test_client() as client:
+            response = client.get(f"/incidents/{created['id']}")
+
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Lifecycle Events", html)
+        self.assertIn("Analyst Notes", html)
+        self.assertIn("<strong>2</strong>", html)
+        self.assertIn("<strong>3</strong>", html)
+
     def test_dashboard_owner_reopen_and_severity_use_incident_lifecycle(self):
         created = incident.update_incident(
             self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),

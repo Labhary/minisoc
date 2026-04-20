@@ -26,6 +26,40 @@ cursor:pointer;
 margin-top:10px;
 margin-right:8px;
 }
+.activity-summary{
+display:grid;
+grid-template-columns:repeat(2,minmax(0,1fr));
+gap:12px;
+margin-bottom:18px;
+}
+.activity-summary div{
+background:#111827;
+border:1px solid #334155;
+border-radius:8px;
+padding:12px;
+}
+.activity-summary span{
+display:block;
+color:#94a3b8;
+font-size:12px;
+text-transform:uppercase;
+}
+.activity-summary strong{
+display:block;
+font-size:24px;
+margin-top:4px;
+}
+.activity-action{
+display:inline-block;
+font-size:12px;
+text-transform:uppercase;
+color:#93c5fd;
+margin-right:8px;
+}
+.activity-meta{
+color:#94a3b8;
+font-size:12px;
+}
 .resolve-btn{background:#16a34a;color:white;}
 .reopen-btn{background:#f59e0b;color:white;}
 .note-btn{background:#2563eb;color:white;}
@@ -131,7 +165,7 @@ margin-right:8px;
 
 <article class="panel">
 <div class="panel-heading">
-<h2>Notes</h2>
+<h2>Analyst Notes</h2>
 </div>
 
 <ol class="timeline">
@@ -149,16 +183,41 @@ margin-right:8px;
 
 <article class="panel">
 <div class="panel-heading">
-<h2>History</h2>
+<h2>Incident Activity</h2>
+</div>
+
+<div class="activity-summary">
+<div>
+<span>Analyst Notes</span>
+<strong>{{ incident.notes|length }}</strong>
+</div>
+<div>
+<span>Lifecycle Events</span>
+<strong>{{ incident.history|length }}</strong>
+</div>
 </div>
 
 <ol class="timeline">
 {% for item in incident.history %}
 <li>
 <time>{{ item.time }}</time>
-<strong>{{ item.action }}</strong>
+<strong class="activity-action">
+{% if item.action == "created" %}Incident Created
+{% elif item.action == "updated" %}Incident Updated
+{% elif item.action == "owner_changed" %}Owner Changed
+{% elif item.action == "severity_changed" %}Severity Changed
+{% elif item.action == "disposition_changed" %}Disposition Changed
+{% elif item.action == "resolved" %}Resolved
+{% elif item.action == "reopened" %}Reopened
+{% elif item.action == "note" %}Analyst Note
+{% else %}{{ item.action|replace("_", " ")|title }}
+{% endif %}
+</strong>
 <span>{{ item.message }}</span>
+<span class="activity-meta">{{ item.status }} · {{ item.severity }}</span>
 </li>
+{% else %}
+<li class="empty">No lifecycle activity yet.</li>
 {% endfor %}
 </ol>
 </article>
