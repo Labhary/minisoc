@@ -52,7 +52,8 @@ def main():
                 save_alert(incident_alert)
                 incident = update_incident(incident_alert, timeline, success, compromise)
 
-                print_incident_update(incident_alert, incident)
+                if incident:
+                    print_incident_update(incident_alert, incident)
 
 
 if __name__ == "__main__":

@@ -105,7 +105,16 @@ def incident_report(case_id):
 
 @app.route("/incidents/<case_id>/resolve", methods=["POST"])
 def resolve_incident(case_id):
-    incident = incident_service.resolve_incident(case_id, note="Resolved from dashboard")
+    resolution_reason = request.form.get("resolution_reason", "UNSET")
+    try:
+        incident = incident_service.resolve_incident(
+            case_id,
+            note="Resolved from dashboard",
+            resolution_reason=resolution_reason,
+        )
+    except ValueError:
+        abort(400)
+
     if not incident:
         abort(404)
 
@@ -154,6 +163,29 @@ def update_severity(case_id):
         abort(400)
 
     if not incident:
+        abort(404)
+
+    return redirect(url_for("incident_detail", case_id=case_id))
+
+
+@app.route("/incidents/<case_id>/disposition", methods=["POST"])
+def update_disposition(case_id):
+    disposition = request.form.get("disposition", "")
+    try:
+        incident = incident_service.update_disposition(case_id, disposition)
+    except ValueError:
+        abort(400)
+
+    if not incident:
+        abort(404)
+
+    return redirect(url_for("incident_detail", case_id=case_id))
+
+
+@app.route("/incidents/<case_id>/suppress", methods=["POST"])
+def suppress_incident_pattern(case_id):
+    rule = incident_service.create_suppression_rule_from_incident(case_id)
+    if not rule:
         abort(404)
 
     return redirect(url_for("incident_detail", case_id=case_id))
@@ -213,9 +245,11 @@ def fetch_incidents(connection):
     rows = connection.execute(
         """
         SELECT id, legacy_id, ip, user, alert_type, severity, owner, status, attempts,
-               start, end, last_update, timeline, notes, history
+               start, end, last_update, triage_recommendation, disposition,
+               resolution_reason, timeline, notes, history
         FROM incidents
         ORDER BY
+            CASE WHEN disposition = 'UNTRIAGED' THEN 0 ELSE 1 END,
             CASE WHEN severity = 'CRITICAL' THEN 0 ELSE 1 END,
             last_update DESC,
             id DESC
@@ -228,7 +262,8 @@ def fetch_incident(connection, case_id):
     row = connection.execute(
         """
         SELECT id, legacy_id, ip, user, alert_type, severity, owner, status, attempts,
-               start, end, last_update, timeline, notes, history
+               start, end, last_update, triage_recommendation, disposition,
+               resolution_reason, timeline, notes, history
         FROM incidents
         WHERE id = ? OR legacy_id = ?
         """,
@@ -267,6 +302,9 @@ def incident_from_row(row):
     incident["notes"] = json.loads(incident["notes"])
     incident["history"] = json.loads(incident["history"])
     incident["owner"] = incident.get("owner") or ""
+    incident["triage_recommendation"] = incident.get("triage_recommendation") or "NEEDS_REVIEW"
+    incident["disposition"] = incident.get("disposition") or "UNTRIAGED"
+    incident["resolution_reason"] = incident.get("resolution_reason") or "UNSET"
     incident["mitre_tactic"] = mitre_tactic(incident["alert_type"])
     incident["age_label"] = age_label(incident["last_update"])
     incident["sla_class"] = sla_class(incident)

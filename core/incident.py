@@ -3,6 +3,30 @@ from core import incident_store
 
 # store incidents per (ip, user)
 VALID_STATUSES = {"OPEN", "INVESTIGATING", "RESOLVED"}
+VALID_TRIAGE_RECOMMENDATIONS = {
+    "LIKELY_TRUE_POSITIVE",
+    "NEEDS_REVIEW",
+    "LIKELY_FALSE_POSITIVE",
+}
+VALID_DISPOSITIONS = {
+    "UNTRIAGED",
+    "TRUE_POSITIVE",
+    "FALSE_POSITIVE",
+    "BENIGN_POSITIVE",
+}
+VALID_RESOLUTION_REASONS = {
+    "UNSET",
+    "MALICIOUS_CONFIRMED",
+    "FALSE_POSITIVE_TUNED",
+    "AUTHORIZED_ACTIVITY",
+    "DUPLICATE_INCIDENT",
+    "MONITOR_ONLY",
+}
+TRUE_POSITIVE_ALERT_TYPES = {
+    "HOST_COMPROMISE_CRITICAL",
+    "MULTI_STAGE_INTRUSION",
+    "SSH_BRUTE_FORCE_COMPROMISED",
+}
 SEVERITY_RANK = {
     "LOW": 1,
     "MEDIUM": 2,
@@ -41,6 +65,36 @@ def save_incidents():
     incident_store.save_incidents(incidents)
 
 
+def list_suppression_rules():
+    return incident_store.list_suppression_rules()
+
+
+def is_alert_suppressed(alert):
+    return incident_store.suppression_rule_matches(alert)
+
+
+def create_suppression_rule(alert_type, user, ip, source_incident_id=""):
+    return incident_store.create_suppression_rule(
+        alert_type,
+        user,
+        ip,
+        source_incident_id=source_incident_id,
+    )
+
+
+def create_suppression_rule_from_incident(incident_id):
+    incident = get_incident(incident_id)
+    if not incident:
+        return None
+
+    return create_suppression_rule(
+        incident["alert_type"],
+        incident["user"],
+        incident["ip"],
+        source_incident_id=incident["id"],
+    )
+
+
 def list_incidents():
     incidents.clear()
     incidents.update(load_incidents())
@@ -61,13 +115,17 @@ def get_incident(incident_id):
     return None
 
 
-def resolve_incident(incident_id, note="Resolved from CLI"):
+def resolve_incident(incident_id, note="Resolved from CLI", resolution_reason="UNSET"):
+    if resolution_reason not in VALID_RESOLUTION_REASONS:
+        raise ValueError(f"Invalid resolution reason: {resolution_reason}")
+
     incident = get_incident(incident_id)
     if not incident:
         return None
 
     now = current_time()
     incident["status"] = "RESOLVED"
+    incident["resolution_reason"] = resolution_reason
     incident["last_update"] = now
     incident.setdefault("notes", []).append({
         "time": now,
@@ -139,6 +197,7 @@ def override_severity(incident_id, severity):
     previous_severity = incident["severity"]
     now = current_time()
     incident["severity"] = severity
+    incident["triage_recommendation"] = triage_recommendation(incident)
     incident["last_update"] = now
 
     if previous_severity != severity:
@@ -152,10 +211,46 @@ def override_severity(incident_id, severity):
     return persist_incident(incident)
 
 
+def update_disposition(incident_id, disposition):
+    if disposition not in VALID_DISPOSITIONS:
+        raise ValueError(f"Invalid disposition: {disposition}")
+
+    incident = get_incident(incident_id)
+    if not incident:
+        return None
+
+    previous_disposition = incident.get("disposition", "UNTRIAGED")
+    now = current_time()
+    incident["disposition"] = disposition
+    incident["last_update"] = now
+
+    if previous_disposition != disposition:
+        add_history(
+            incident,
+            "disposition_changed",
+            f"Disposition changed from {previous_disposition} to {disposition}",
+            now,
+        )
+
+    return persist_incident(incident)
+
+
 def incident_status(alert, compromise):
     if alert.get("severity") == "CRITICAL" or compromise:
         return "INVESTIGATING"
     return "OPEN"
+
+
+def triage_recommendation(incident_or_alert):
+    if incident_or_alert.get("severity") == "CRITICAL":
+        return "LIKELY_TRUE_POSITIVE"
+    if incident_or_alert.get("alert_type") in TRUE_POSITIVE_ALERT_TYPES:
+        return "LIKELY_TRUE_POSITIVE"
+    if incident_or_alert.get("type") in TRUE_POSITIVE_ALERT_TYPES:
+        return "LIKELY_TRUE_POSITIVE"
+    if incident_or_alert.get("severity") == "LOW":
+        return "LIKELY_FALSE_POSITIVE"
+    return "NEEDS_REVIEW"
 
 
 def current_time():
@@ -213,6 +308,9 @@ def history_entry_source(entry):
 
 
 def update_incident(alert, timeline, success, compromise):
+    if is_alert_suppressed(alert):
+        return None
+
     key = get_incident_key(alert)
     now = current_time()
     status = incident_status(alert, compromise)
@@ -231,6 +329,9 @@ def update_incident(alert, timeline, success, compromise):
             "attempts": alert["attempts"],
             "timeline": timeline,
             "status": status,
+            "triage_recommendation": triage_recommendation(alert),
+            "disposition": "UNTRIAGED",
+            "resolution_reason": "UNSET",
             "last_update": now,
             "owner": "",
             "notes": [],
@@ -249,6 +350,9 @@ def update_incident(alert, timeline, success, compromise):
 
         inc["alert_type"] = alert["type"]
         inc["severity"] = highest_severity(inc["severity"], alert["severity"])
+        inc["triage_recommendation"] = triage_recommendation(inc)
+        inc.setdefault("disposition", "UNTRIAGED")
+        inc.setdefault("resolution_reason", "UNSET")
         inc["end"] = alert["end"]
         inc["attempts"] = alert["attempts"]
         inc["timeline"] = timeline

@@ -61,6 +61,14 @@
           <option value="MEDIUM">MEDIUM</option>
           <option value="LOW">LOW</option>
         </select>
+
+        <select id="dispositionFilter">
+          <option value="">All Disposition</option>
+          <option value="UNTRIAGED">UNTRIAGED</option>
+          <option value="TRUE_POSITIVE">TRUE_POSITIVE</option>
+          <option value="FALSE_POSITIVE">FALSE_POSITIVE</option>
+          <option value="BENIGN_POSITIVE">BENIGN_POSITIVE</option>
+        </select>
       </section>
 
       <section class="chart-grid">
@@ -124,6 +132,8 @@
                   <th>Case</th>
                   <th>Status</th>
                   <th>Severity</th>
+                  <th>Triage</th>
+                  <th>Disposition</th>
                   <th>Owner</th>
                   <th>Alert</th>
                   <th>User</th>
@@ -140,6 +150,8 @@
                   <td><a href="{{ url_for('incident_detail', case_id=incident.id) }}">{{ incident.id }}</a></td>
                   <td class="status">{{ incident.status }}</td>
                   <td class="severity">{{ incident.severity }}</td>
+                  <td class="triage">{{ incident.triage_recommendation }}</td>
+                  <td class="disposition">{{ incident.disposition }}</td>
                   <td class="owner">{{ incident.owner or "Unassigned" }}</td>
                   <td>{{ incident.alert_type }}</td>
                   <td class="user">{{ incident.user }}</td>
@@ -198,6 +210,7 @@
     const ownerFilter = document.getElementById("ownerFilter");
     const statusFilter = document.getElementById("statusFilter");
     const severityFilter = document.getElementById("severityFilter");
+    const dispositionFilter = document.getElementById("dispositionFilter");
     const incidentRows = document.getElementById("incidentRows");
     const recentAlerts = document.getElementById("recentAlerts");
     const totalIncidents = document.getElementById("totalIncidents");
@@ -213,6 +226,7 @@
       localStorage.setItem("soc_owner", ownerFilter.value);
       localStorage.setItem("soc_status", statusFilter.value);
       localStorage.setItem("soc_severity", severityFilter.value);
+      localStorage.setItem("soc_disposition", dispositionFilter.value);
     }
 
     function loadFilters() {
@@ -220,6 +234,7 @@
       ownerFilter.value = localStorage.getItem("soc_owner") || "";
       statusFilter.value = localStorage.getItem("soc_status") || "";
       severityFilter.value = localStorage.getItem("soc_severity") || "";
+      dispositionFilter.value = localStorage.getItem("soc_disposition") || "";
     }
 
     function filterRows() {
@@ -231,6 +246,7 @@
         const owner = row.querySelector(".owner").innerText.trim().toLowerCase();
         const status = row.querySelector(".status").innerText.trim();
         const severity = row.querySelector(".severity").innerText.trim();
+        const disposition = row.querySelector(".disposition").innerText.trim();
 
         const searchMatch =
           text.includes(searchBox.value.toLowerCase());
@@ -241,10 +257,13 @@
         const severityMatch =
           !severityFilter.value || severity === severityFilter.value;
 
+        const dispositionMatch =
+          !dispositionFilter.value || disposition === dispositionFilter.value;
+
         const ownerMatch =
           !ownerFilter.value || owner.includes(ownerFilter.value.toLowerCase());
 
-        const visible = searchMatch && ownerMatch && statusMatch && severityMatch;
+        const visible = searchMatch && ownerMatch && statusMatch && severityMatch && dispositionMatch;
         row.hidden = !visible;
         if (visible) visibleCount += 1;
       });
@@ -288,6 +307,8 @@
         [
           ["status", incident.status],
           ["severity", incident.severity],
+          ["triage", incident.triage_recommendation],
+          ["disposition", incident.disposition],
           ["owner", incident.owner || "Unassigned"],
           ["", incident.alert_type],
           ["user", incident.user],
@@ -415,7 +436,7 @@
     }
 
     function visibleCsvRows() {
-      const headers = ["Case", "Status", "Severity", "Owner", "Alert", "User", "IP", "SLA", "Updated"];
+      const headers = ["Case", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "User", "IP", "SLA", "Updated"];
       const rows = Array.from(document.querySelectorAll("#incidentTable tbody tr"))
         .filter(row => !row.hidden)
         .map(row => Array.from(row.cells).slice(1).map(cell => cell.innerText.trim()));
@@ -442,6 +463,7 @@
     ownerFilter.addEventListener("input", filterRows);
     statusFilter.addEventListener("change", filterRows);
     severityFilter.addEventListener("change", filterRows);
+    dispositionFilter.addEventListener("change", filterRows);
     incidentRows.addEventListener("change", event => {
       if (event.target.classList.contains("incident-select")) {
         syncSelectAllState();

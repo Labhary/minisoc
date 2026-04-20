@@ -1,3 +1,5 @@
+import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +10,8 @@ from core.parser import parse_line
 from dashboard import app as dashboard_app
 from detection.engine import process_event, reset_state as reset_detectors
 from investigation import correlation
-from investigation.timeline import add_event, reset_state as reset_timeline
+from investigation.timeline import add_event, get_timeline, reset_state as reset_timeline
+from main import timeline_from_alert
 
 
 class BackendHardeningTests(unittest.TestCase):
@@ -70,7 +73,9 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(resolved["status"], "RESOLVED")
 
         incident.incidents.clear()
-        self.assertEqual(incident.get_incident(case_id)["status"], "RESOLVED")
+        reloaded = incident.get_incident(case_id)
+        self.assertEqual(reloaded["status"], "RESOLVED")
+        self.assertEqual(reloaded["resolution_reason"], "UNSET")
 
         incident.reset_persistence()
         incident.incidents.clear()
@@ -128,6 +133,266 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(loaded["severity"], "CRITICAL")
         self.assertEqual(loaded["status"], "OPEN")
 
+    def test_triage_fields_default_for_existing_rows(self):
+        legacy_db = Path(self.tempdir.name) / "legacy-minisoc.db"
+        with sqlite3.connect(legacy_db) as connection:
+            connection.execute(
+                """
+                CREATE TABLE incidents (
+                    case_number INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id TEXT UNIQUE,
+                    legacy_id TEXT UNIQUE,
+                    ip TEXT NOT NULL,
+                    user TEXT NOT NULL,
+                    alert_type TEXT NOT NULL,
+                    severity TEXT NOT NULL,
+                    owner TEXT NOT NULL DEFAULT '',
+                    start TEXT NOT NULL,
+                    end TEXT NOT NULL,
+                    attempts INTEGER NOT NULL,
+                    timeline TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    last_update TEXT NOT NULL,
+                    notes TEXT NOT NULL,
+                    history TEXT NOT NULL,
+                    UNIQUE(ip, user)
+                )
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO incidents (
+                    id, legacy_id, ip, user, alert_type, severity, owner, start,
+                    end, attempts, timeline, status, last_update, notes, history
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "CASE-000001",
+                    "203.0.113.10|analyst",
+                    "203.0.113.10",
+                    "analyst",
+                    "SUSPICIOUS_LOGIN_NEW_IP",
+                    "MEDIUM",
+                    "",
+                    "10:00:00",
+                    "10:00:00",
+                    1,
+                    "[]",
+                    "OPEN",
+                    "2026-04-15 10:00:00",
+                    "[]",
+                    "[]",
+                ),
+            )
+            connection.commit()
+
+        incident.configure_database(legacy_db)
+        loaded = incident.get_incident("CASE-000001")
+
+        self.assertEqual(loaded["triage_recommendation"], "NEEDS_REVIEW")
+        self.assertEqual(loaded["disposition"], "UNTRIAGED")
+        self.assertEqual(loaded["resolution_reason"], "UNSET")
+
+    def test_triage_fields_persist_across_reload(self):
+        created = incident.update_incident(
+            self.alert("SSH_BRUTE_FORCE_COMPROMISED", "CRITICAL"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=True,
+        )
+        incident.update_disposition(created["id"], "TRUE_POSITIVE")
+
+        incident.incidents.clear()
+        loaded = incident.get_incident(created["id"])
+
+        self.assertEqual(loaded["triage_recommendation"], "LIKELY_TRUE_POSITIVE")
+        self.assertEqual(loaded["disposition"], "TRUE_POSITIVE")
+        self.assertEqual(loaded["resolution_reason"], "UNSET")
+
+    def test_resolution_reason_persists_across_reload(self):
+        created = incident.update_incident(
+            self.alert("SSH_BRUTE_FORCE", "HIGH"),
+            [{"time": "10:00:00", "event": "failed_login"}],
+            success=False,
+            compromise=False,
+        )
+
+        resolved = incident.resolve_incident(
+            created["id"],
+            resolution_reason="MALICIOUS_CONFIRMED",
+        )
+
+        self.assertEqual(resolved["status"], "RESOLVED")
+        self.assertEqual(resolved["resolution_reason"], "MALICIOUS_CONFIRMED")
+
+        incident.incidents.clear()
+        loaded = incident.get_incident(created["id"])
+        self.assertEqual(loaded["resolution_reason"], "MALICIOUS_CONFIRMED")
+
+    def test_triage_recommendation_logic(self):
+        cases = [
+            ("ANY_CRITICAL", "CRITICAL", "LIKELY_TRUE_POSITIVE"),
+            ("HOST_COMPROMISE_CRITICAL", "HIGH", "LIKELY_TRUE_POSITIVE"),
+            ("MULTI_STAGE_INTRUSION", "HIGH", "LIKELY_TRUE_POSITIVE"),
+            ("SSH_BRUTE_FORCE_COMPROMISED", "HIGH", "LIKELY_TRUE_POSITIVE"),
+            ("LOW_SIGNAL", "LOW", "LIKELY_FALSE_POSITIVE"),
+            ("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM", "NEEDS_REVIEW"),
+        ]
+
+        for alert_type, severity, expected in cases:
+            with self.subTest(alert_type=alert_type, severity=severity):
+                alert = self.alert(alert_type, severity)
+                self.assertEqual(incident.triage_recommendation(alert), expected)
+
+    def test_suppression_rule_persistence(self):
+        rule = incident.create_suppression_rule(
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "analyst",
+            "203.0.113.10",
+            source_incident_id="CASE-000001",
+        )
+        duplicate = incident.create_suppression_rule(
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "analyst",
+            "203.0.113.10",
+            source_incident_id="CASE-000002",
+        )
+
+        self.assertEqual(rule["alert_type"], "SUSPICIOUS_LOGIN_NEW_IP")
+        self.assertEqual(rule["user"], "analyst")
+        self.assertEqual(rule["ip"], "203.0.113.10")
+        self.assertEqual(duplicate["id"], rule["id"])
+
+        incident.configure_database(self.db_file)
+        rules = incident.list_suppression_rules()
+
+        self.assertEqual(len(rules), 1)
+        self.assertEqual(rules[0]["source_incident_id"], "CASE-000001")
+
+    def test_suppression_rule_match_behavior_uses_exact_safe_scope(self):
+        incident.create_suppression_rule(
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "analyst",
+            "203.0.113.10",
+        )
+
+        matching = self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM")
+        different_type = self.alert("SSH_BRUTE_FORCE", "HIGH")
+        different_user = self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM", user="operator")
+        different_ip = self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM", ip="203.0.113.11")
+
+        self.assertIsNotNone(incident.is_alert_suppressed(matching))
+        self.assertIsNone(incident.is_alert_suppressed(different_type))
+        self.assertIsNone(incident.is_alert_suppressed(different_user))
+        self.assertIsNone(incident.is_alert_suppressed(different_ip))
+
+    def test_suppressed_alert_does_not_create_or_update_incident(self):
+        incident.create_suppression_rule(
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "analyst",
+            "203.0.113.10",
+        )
+        suppressed = self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM")
+
+        alert_store.save_alert(suppressed)
+        updated = incident.update_incident(
+            suppressed,
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        self.assertIsNone(updated)
+        self.assertEqual(incident.list_incidents(), [])
+
+        existing = incident.update_incident(
+            self.alert("SSH_BRUTE_FORCE", "HIGH"),
+            [{"time": "10:01:00", "event": "failed_login"}],
+            success=False,
+            compromise=False,
+        )
+        incident.create_suppression_rule_from_incident(existing["id"])
+        suppressed_update = self.alert("SSH_BRUTE_FORCE", "CRITICAL")
+        suppressed_update["attempts"] = 99
+        suppressed_update["end"] = "10:05:00"
+
+        updated_existing = incident.update_incident(
+            suppressed_update,
+            [{"time": "10:05:00", "event": "failed_login"}],
+            success=False,
+            compromise=False,
+        )
+        loaded = incident.get_incident(existing["id"])
+
+        self.assertIsNone(updated_existing)
+        self.assertEqual(loaded["severity"], "HIGH")
+        self.assertEqual(loaded["attempts"], 1)
+        self.assertEqual(loaded["end"], "10:00:00")
+
+    def test_non_matching_alert_still_creates_and_updates_incident(self):
+        incident.create_suppression_rule(
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "analyst",
+            "203.0.113.10",
+        )
+        non_matching = self.alert(
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "MEDIUM",
+            ip="203.0.113.11",
+        )
+
+        created = incident.update_incident(
+            non_matching,
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        self.assertIsNotNone(created)
+        self.assertTrue(created["id"].startswith("CASE-"))
+        self.assertEqual(created["ip"], "203.0.113.11")
+
+        escalated = self.alert(
+            "HOST_COMPROMISE_CRITICAL",
+            "CRITICAL",
+            ip="203.0.113.11",
+        )
+        updated = incident.update_incident(
+            escalated,
+            [{"time": "10:02:00", "event": "privilege_escalation"}],
+            success=True,
+            compromise=True,
+        )
+
+        self.assertEqual(updated["id"], created["id"])
+        self.assertEqual(updated["alert_type"], "HOST_COMPROMISE_CRITICAL")
+        self.assertEqual(updated["severity"], "CRITICAL")
+        self.assertEqual(updated["status"], "INVESTIGATING")
+
+    def test_dashboard_can_create_suppression_rule_from_incident_detail(self):
+        created = incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            detail_response = client.get(f"/incidents/{created['id']}")
+            suppress_response = client.post(f"/incidents/{created['id']}/suppress")
+
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertIn("Suppress Matching Alerts", detail_response.get_data(as_text=True))
+        self.assertEqual(suppress_response.status_code, 302)
+
+        rules = incident.list_suppression_rules()
+        self.assertEqual(len(rules), 1)
+        self.assertEqual(rules[0]["alert_type"], created["alert_type"])
+        self.assertEqual(rules[0]["user"], created["user"])
+        self.assertEqual(rules[0]["ip"], created["ip"])
+        self.assertEqual(rules[0]["source_incident_id"], created["id"])
+
     def test_dashboard_note_and_resolve_use_incident_lifecycle(self):
         created = incident.update_incident(
             self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
@@ -141,13 +406,17 @@ class BackendHardeningTests(unittest.TestCase):
                 f"/incidents/{created['id']}/note",
                 data={"note": "Dashboard analyst note"},
             )
-            resolve_response = client.post(f"/incidents/{created['id']}/resolve")
+            resolve_response = client.post(
+                f"/incidents/{created['id']}/resolve",
+                data={"resolution_reason": "AUTHORIZED_ACTIVITY"},
+            )
 
         self.assertEqual(note_response.status_code, 302)
         self.assertEqual(resolve_response.status_code, 302)
 
         loaded = incident.get_incident(created["id"])
         self.assertEqual(loaded["status"], "RESOLVED")
+        self.assertEqual(loaded["resolution_reason"], "AUTHORIZED_ACTIVITY")
         self.assertEqual(
             [note["note"] for note in loaded["notes"]],
             ["Dashboard analyst note", "Resolved from dashboard"],
@@ -175,6 +444,10 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(detail_response.status_code, 200)
         self.assertIn("Credential Access", detail_html)
         self.assertIn("Export PDF Report", detail_html)
+        self.assertIn("Resolution Reason", detail_html)
+        self.assertIn('name="resolution_reason"', detail_html)
+        self.assertIn("MALICIOUS_CONFIRMED", detail_html)
+        self.assertIn("UNSET", detail_html)
 
         self.assertEqual(pdf_response.status_code, 200)
         self.assertEqual(pdf_response.mimetype, "application/pdf")
@@ -214,6 +487,41 @@ class BackendHardeningTests(unittest.TestCase):
             [entry["action"] for entry in loaded["history"][-3:]],
             ["owner_changed", "severity_changed", "reopened"],
         )
+
+    def test_dashboard_disposition_update_uses_incident_lifecycle(self):
+        created = incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            detail_response = client.get(f"/incidents/{created['id']}")
+            update_response = client.post(
+                f"/incidents/{created['id']}/disposition",
+                data={"disposition": "BENIGN_POSITIVE"},
+            )
+            invalid_response = client.post(
+                f"/incidents/{created['id']}/disposition",
+                data={"disposition": "UNKNOWN"},
+            )
+            invalid_resolve_response = client.post(
+                f"/incidents/{created['id']}/resolve",
+                data={"resolution_reason": "UNKNOWN"},
+            )
+
+        self.assertEqual(detail_response.status_code, 200)
+        detail_html = detail_response.get_data(as_text=True)
+        self.assertIn("NEEDS_REVIEW", detail_html)
+        self.assertIn("UNTRIAGED", detail_html)
+        self.assertEqual(update_response.status_code, 302)
+        self.assertEqual(invalid_response.status_code, 400)
+        self.assertEqual(invalid_resolve_response.status_code, 400)
+
+        loaded = incident.get_incident(created["id"])
+        self.assertEqual(loaded["disposition"], "BENIGN_POSITIVE")
+        self.assertEqual(loaded["history"][-1]["action"], "disposition_changed")
 
     def test_dashboard_bulk_actions_use_incident_lifecycle(self):
         first = incident.update_incident(
@@ -283,8 +591,78 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(payload["incidents"][1]["owner"], "tier1")
         self.assertIn("age_label", payload["incidents"][0])
         self.assertIn("sla_class", payload["incidents"][0])
+        self.assertEqual(payload["incidents"][0]["triage_recommendation"], "LIKELY_TRUE_POSITIVE")
+        self.assertEqual(payload["incidents"][0]["disposition"], "UNTRIAGED")
         self.assertEqual(payload["severity_counts"]["CRITICAL"], 1)
         self.assertEqual(payload["severity_counts"]["HIGH"], 1)
+
+    def test_dashboard_prioritizes_untriaged_incidents_before_severity(self):
+        triaged_critical = incident.update_incident(
+            self.alert("HOST_COMPROMISE_CRITICAL", "CRITICAL", ip="203.0.113.30", user="root"),
+            [{"time": "10:00:00", "event": "privilege_escalation"}],
+            success=True,
+            compromise=True,
+        )
+        untriaged_high = incident.update_incident(
+            self.alert("SSH_BRUTE_FORCE", "HIGH", ip="203.0.113.31", user="operator"),
+            [{"time": "10:01:00", "event": "failed_login"}],
+            success=False,
+            compromise=False,
+        )
+        incident.update_disposition(triaged_critical["id"], "TRUE_POSITIVE")
+
+        with dashboard_app.test_client() as client:
+            data_response = client.get("/dashboard/data")
+            page_response = client.get("/")
+
+        self.assertEqual(data_response.status_code, 200)
+        payload = data_response.get_json()
+        self.assertEqual(payload["incidents"][0]["id"], untriaged_high["id"])
+        self.assertEqual(payload["incidents"][0]["disposition"], "UNTRIAGED")
+        self.assertEqual(payload["incidents"][1]["id"], triaged_critical["id"])
+        self.assertEqual(payload["incidents"][1]["severity"], "CRITICAL")
+
+        self.assertEqual(page_response.status_code, 200)
+        html = page_response.get_data(as_text=True)
+        self.assertLess(
+            html.index(f">{untriaged_high['id']}</a>"),
+            html.index(f">{triaged_critical['id']}</a>"),
+        )
+
+    def test_dashboard_disposition_column_and_filter_are_rendered(self):
+        created = incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+        incident.update_disposition(created["id"], "FALSE_POSITIVE")
+
+        with dashboard_app.test_client() as client:
+            response = client.get("/")
+
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('id="dispositionFilter"', html)
+        self.assertIn("<th>Triage</th>", html)
+        self.assertIn("<th>Disposition</th>", html)
+        self.assertIn('class="triage">NEEDS_REVIEW</td>', html)
+        self.assertIn('class="disposition">FALSE_POSITIVE</td>', html)
+        self.assertIn('localStorage.setItem("soc_disposition", dispositionFilter.value)', html)
+        self.assertIn('dispositionFilter.value = localStorage.getItem("soc_disposition") || ""', html)
+        self.assertIn('row.querySelector(".disposition").innerText.trim()', html)
+        self.assertIn('dispositionFilter.addEventListener("change", filterRows)', html)
+        self.assertIn('["triage", incident.triage_recommendation]', html)
+        self.assertIn('["disposition", incident.disposition]', html)
+        self.assertEqual(html.count('const dispositionFilter = document.getElementById("dispositionFilter");'), 1)
+        self.assertEqual(
+            html.count("const visible = searchMatch && ownerMatch && statusMatch && severityMatch && dispositionMatch;"),
+            1,
+        )
+        self.assertEqual(
+            html.count('const headers = ["Case", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "User", "IP", "SLA", "Updated"];'),
+            1,
+        )
 
     def test_dashboard_page_has_owner_filter_charts_and_live_refresh(self):
         incident.update_incident(
@@ -302,6 +680,7 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertIn('id="ownerFilter"', html)
         self.assertIn('id="severityChart"', html)
         self.assertIn('id="statusChart"', html)
+        self.assertIn('id="dispositionFilter"', html)
         self.assertIn('id="incidentRows"', html)
         self.assertIn('id="selectAllIncidents"', html)
         self.assertIn('id="bulkAssignOwner"', html)
@@ -312,6 +691,7 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertIn('row.hidden = !visible', html)
         self.assertIn('searchBox.addEventListener("input", filterRows)', html)
         self.assertIn('ownerFilter.addEventListener("input", filterRows)', html)
+        self.assertIn('dispositionFilter.addEventListener("change", filterRows)', html)
         self.assertIn('checkbox.checked = selectedIds.has(incident.id)', html)
         self.assertIn('const selectedIds = selectedIncidentIdSet()', html)
         self.assertNotIn('searchBox.addEventListener("keyup", filterRows)', html)
@@ -330,6 +710,49 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(len(correlated), 1)
         self.assertEqual(correlated[0]["type"], "MULTI_STAGE_INTRUSION")
         self.assertEqual(correlated[0]["severity"], "CRITICAL")
+
+    def test_direct_detection_alerts_satisfy_incident_contract(self):
+        direct_alerts, _ = self.replay_contract_inputs()
+        alerts_by_type = {}
+        for entry in direct_alerts:
+            alerts_by_type.setdefault(entry["alert"]["type"], entry)
+
+        expected_types = {
+            "INVALID_USER_SPRAY",
+            "PORT_SCAN",
+            "POSSIBLE_DATA_EXFILTRATION",
+            "POSSIBLE_SESSION_HIJACK",
+            "PRIVILEGE_ESCALATION",
+            "RECON_COMMAND_BURST",
+            "REPEATED_SUDO_FAILURES",
+            "SSH_BRUTE_FORCE",
+            "SSH_BRUTE_FORCE_COMPROMISED",
+            "SUSPICIOUS_LOGIN_NEW_IP",
+            "UNUSUAL_LOGIN_TIME",
+        }
+        self.assertEqual(set(alerts_by_type), expected_types)
+
+        for alert_type in sorted(expected_types):
+            with self.subTest(alert_type=alert_type):
+                self.assert_alert_flows_to_persisted_incident(alerts_by_type[alert_type])
+
+    def test_correlated_alerts_satisfy_incident_contract(self):
+        _, correlated_alerts = self.replay_contract_inputs()
+        alerts_by_type = {
+            entry["alert"]["type"]: entry
+            for entry in correlated_alerts
+        }
+
+        expected_types = {
+            "ACCOUNT_TAKEOVER_SUSPECTED",
+            "HOST_COMPROMISE_CRITICAL",
+            "MULTI_STAGE_INTRUSION",
+        }
+        self.assertEqual(set(alerts_by_type), expected_types)
+
+        for alert_type in sorted(expected_types):
+            with self.subTest(alert_type=alert_type):
+                self.assert_alert_flows_to_persisted_incident(alerts_by_type[alert_type])
 
     def test_duplicate_history_entries_are_not_appended(self):
         alert = self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM")
@@ -398,6 +821,96 @@ class BackendHardeningTests(unittest.TestCase):
                     )
 
         return alert_types
+
+    def replay_contract_inputs(self):
+        self.reset_runtime_state()
+        direct_alerts = []
+        correlated_alerts = []
+        sample_log = Path(__file__).resolve().parents[1] / "samples" / "auth.log"
+
+        with open(sample_log, "r") as log:
+            for line in log:
+                event = parse_line(line)
+                if not event:
+                    continue
+
+                add_event(event)
+                for alert in process_event(event):
+                    correlated = correlation.correlate_alert(alert)
+                    direct_alerts.append(self.contract_entry(alert))
+                    for correlated_alert in correlated:
+                        correlated_alerts.append(self.contract_entry(correlated_alert))
+
+        return direct_alerts, correlated_alerts
+
+    def contract_entry(self, alert):
+        timeline, success, compromise = get_timeline(alert["ip"], alert["user"])
+        if "related_alerts" in alert:
+            timeline = alert["timeline"]
+        elif not timeline:
+            timeline = timeline_from_alert(alert)
+
+        return {
+            "alert": alert,
+            "timeline": timeline,
+            "success": success,
+            "compromise": compromise,
+        }
+
+    def assert_alert_flows_to_persisted_incident(self, entry):
+        alert = entry["alert"]
+        for field in ("type", "severity", "timestamp", "ip", "user", "attempts", "start", "end"):
+            self.assertIn(field, alert)
+            self.assertNotEqual(alert[field], "")
+
+        self.assertIn(alert["severity"], incident.SEVERITY_RANK)
+        self.assertIsInstance(entry["timeline"], list)
+
+        alert_store.save_alert(alert)
+        self.assert_latest_alert_persisted(alert)
+
+        updated = incident.update_incident(
+            alert,
+            entry["timeline"],
+            entry["success"],
+            entry["compromise"],
+        )
+        self.assertTrue(updated["id"].startswith("CASE-"))
+        self.assertEqual(updated["alert_type"], alert["type"])
+        self.assertIn(updated["severity"], incident.SEVERITY_RANK)
+        self.assertIn(updated["status"], incident.VALID_STATUSES)
+        self.assertIn(updated["triage_recommendation"], incident.VALID_TRIAGE_RECOMMENDATIONS)
+        self.assertIn(updated["disposition"], incident.VALID_DISPOSITIONS)
+        self.assertIn(updated["resolution_reason"], incident.VALID_RESOLUTION_REASONS)
+        self.assertIsInstance(updated["timeline"], list)
+
+        loaded = incident.get_incident(updated["id"])
+        self.assertIsNotNone(loaded)
+        self.assertEqual(loaded["id"], updated["id"])
+        self.assertEqual(loaded["alert_type"], updated["alert_type"])
+        self.assertIn(loaded["triage_recommendation"], incident.VALID_TRIAGE_RECOMMENDATIONS)
+        self.assertIn(loaded["disposition"], incident.VALID_DISPOSITIONS)
+        self.assertIn(loaded["resolution_reason"], incident.VALID_RESOLUTION_REASONS)
+        self.assertIsInstance(loaded["timeline"], list)
+        self.assertIsInstance(loaded["history"], list)
+
+    def assert_latest_alert_persisted(self, alert):
+        with alert_store.connect() as connection:
+            row = connection.execute(
+                """
+                SELECT type, severity, ip, user, payload
+                FROM alerts
+                ORDER BY id DESC
+                LIMIT 1
+                """
+            ).fetchone()
+
+        self.assertIsNotNone(row)
+        self.assertEqual(row[0], alert["type"])
+        self.assertEqual(row[1], alert["severity"])
+        self.assertEqual(row[2], alert["ip"])
+        self.assertEqual(row[3], alert["user"])
+        self.assertEqual(json.loads(row[4])["type"], alert["type"])
 
     def alert(self, alert_type, severity, ip="203.0.113.10", user="analyst"):
         return {
