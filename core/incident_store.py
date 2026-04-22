@@ -98,6 +98,18 @@ def init_db(connection):
         )
         """
     )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ioc_watchlist (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            type TEXT NOT NULL,
+            value TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            UNIQUE(type, value)
+        )
+        """
+    )
     ensure_owner_column(connection)
     ensure_triage_columns(connection)
     ensure_resolution_reason_column(connection)
@@ -319,6 +331,89 @@ def list_suppressed_alerts():
         ).fetchall()
 
     return [suppressed_alert_from_row(row) for row in rows]
+
+
+def create_watchlist_entry(entry_type, value, reason=""):
+    normalized_type = normalize_watchlist_type(entry_type)
+    created_at = current_time()
+    with connect() as connection:
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO ioc_watchlist (type, value, reason, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (normalized_type, value, reason, created_at),
+        )
+        row = connection.execute(
+            """
+            SELECT id, type, value, reason, created_at
+            FROM ioc_watchlist
+            WHERE type = ? AND value = ?
+            """,
+            (normalized_type, value),
+        ).fetchone()
+        connection.commit()
+
+    return watchlist_entry_from_row(row)
+
+
+def list_watchlist_entries():
+    with connect() as connection:
+        rows = connection.execute(
+            """
+            SELECT id, type, value, reason, created_at
+            FROM ioc_watchlist
+            ORDER BY created_at DESC, id DESC
+            """
+        ).fetchall()
+
+    return [watchlist_entry_from_row(row) for row in rows]
+
+
+def delete_watchlist_entry(entry_id):
+    with connect() as connection:
+        cursor = connection.execute(
+            "DELETE FROM ioc_watchlist WHERE id = ?",
+            (entry_id,),
+        )
+        connection.commit()
+
+    return cursor.rowcount > 0
+
+
+def watchlist_matches(ip, user):
+    with connect() as connection:
+        rows = connection.execute(
+            """
+            SELECT id, type, value, reason, created_at
+            FROM ioc_watchlist
+            WHERE (type = 'IP' AND value = ?)
+               OR (type = 'User' AND value = ?)
+            ORDER BY type ASC, created_at DESC, id DESC
+            """,
+            (ip, user),
+        ).fetchall()
+
+    return [watchlist_entry_from_row(row) for row in rows]
+
+
+def watchlist_entry_from_row(row):
+    return {
+        "id": row["id"],
+        "type": row["type"],
+        "value": row["value"],
+        "reason": row["reason"] or "",
+        "created_at": row["created_at"],
+    }
+
+
+def normalize_watchlist_type(entry_type):
+    normalized = entry_type.strip().lower()
+    if normalized == "ip":
+        return "IP"
+    if normalized == "user":
+        return "User"
+    raise ValueError(f"Invalid watchlist type: {entry_type}")
 
 
 def suppressed_alert_from_row(row):
@@ -557,10 +652,12 @@ def reset_persistence():
         connection.execute("DELETE FROM suppression_rules")
         connection.execute("DELETE FROM suppression_audit")
         connection.execute("DELETE FROM suppressed_alerts")
+        connection.execute("DELETE FROM ioc_watchlist")
         connection.execute("DELETE FROM sqlite_sequence WHERE name = 'incidents'")
         connection.execute("DELETE FROM sqlite_sequence WHERE name = 'suppression_rules'")
         connection.execute("DELETE FROM sqlite_sequence WHERE name = 'suppression_audit'")
         connection.execute("DELETE FROM sqlite_sequence WHERE name = 'suppressed_alerts'")
+        connection.execute("DELETE FROM sqlite_sequence WHERE name = 'ioc_watchlist'")
         connection.commit()
 
 

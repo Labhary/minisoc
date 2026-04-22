@@ -82,6 +82,7 @@ margin-right:8px;
 <div>
 <p class="eyebrow"><a href="{{ url_for('index') }}">MiniSOC</a></p>
 <h1>{{ incident.id }}</h1>
+<a href="{{ url_for('watchlist_management') }}">Watchlist</a>
 <a href="{{ url_for('suppression_rules') }}">Suppression Rules</a>
 </div>
 <div class="status-pill">{{ incident.status }}</div>
@@ -106,6 +107,10 @@ margin-right:8px;
 <div><dt>MITRE Technique</dt><dd>{{ incident.mitre.technique_id }} · {{ incident.mitre.technique_name }}</dd></div>
 <div><dt>User</dt><dd>{{ incident.user }}</dd></div>
 <div><dt>IP</dt><dd>{{ incident.ip }}</dd></div>
+<div><dt>Seen Before</dt><dd>{{ "Yes" if incident.recurrence.seen_before else "No" }}</dd></div>
+<div><dt>Previous IP Cases</dt><dd>{{ incident.recurrence.previous_ip_cases }}</dd></div>
+<div><dt>Previous User Cases</dt><dd>{{ incident.recurrence.previous_user_cases }}</dd></div>
+<div><dt>Watchlist</dt><dd>{{ incident.watchlist.label }}</dd></div>
 <div><dt>Attempts</dt><dd>{{ incident.attempts }}</dd></div>
 <div><dt>Window</dt><dd>{{ incident.start }} - {{ incident.end }}</dd></div>
 </dl>
@@ -141,6 +146,18 @@ margin-right:8px;
 <button class="note-btn">Suppress Matching Alerts</button>
 </form>
 
+<form method="post" action="{{ url_for('watchlist_incident_ioc', case_id=incident.id) }}">
+<input type="hidden" name="type" value="IP">
+<input type="text" name="reason" placeholder="Watchlist IP reason">
+<button class="note-btn">Watchlist IP</button>
+</form>
+
+<form method="post" action="{{ url_for('watchlist_incident_ioc', case_id=incident.id) }}">
+<input type="hidden" name="type" value="User">
+<input type="text" name="reason" placeholder="Watchlist user reason">
+<button class="note-btn">Watchlist User</button>
+</form>
+
 <form method="post" action="{{ url_for('resolve_incident', case_id=incident.id) }}">
 <select name="resolution_reason">
 {% for resolution_reason in ["UNSET","MALICIOUS_CONFIRMED","FALSE_POSITIVE_TUNED","AUTHORIZED_ACTIVITY","DUPLICATE_INCIDENT","MONITOR_ONLY"] %}
@@ -161,6 +178,61 @@ margin-right:8px;
 <button class="note-btn">Add Note</button>
 </form>
 
+</article>
+
+
+<article class="panel">
+<div class="panel-heading">
+<h2>Recommended Next Actions</h2>
+</div>
+
+<ol class="timeline">
+{% for action in incident.analyst_guidance %}
+<li>
+<span>{{ action }}</span>
+</li>
+{% else %}
+<li class="empty">Review the case evidence and document analyst findings.</li>
+{% endfor %}
+</ol>
+</article>
+
+
+<article class="panel">
+<div class="panel-heading">
+<h2>Watchlist Context</h2>
+</div>
+
+<ol class="timeline">
+{% for entry in incident.watchlist.matches %}
+<li>
+<strong>{{ entry.type }}: {{ entry.value }}</strong>
+<span>{{ entry.reason or "No reason provided." }}</span>
+<span class="activity-meta">Added {{ entry.created_at }}</span>
+</li>
+{% else %}
+<li class="empty">No watchlist matches.</li>
+{% endfor %}
+</ol>
+</article>
+
+
+<article class="panel">
+<div class="panel-heading">
+<h2>Related Cases</h2>
+</div>
+
+<ol class="timeline">
+{% for related in incident.related_cases %}
+<li>
+<strong><a href="{{ url_for('incident_detail', case_id=related.id) }}">{{ related.id }}</a></strong>
+<span>{{ related.alert_type }} · {{ related.severity }} · {{ related.status }}</span>
+<span class="activity-meta">{{ related.relation }}</span>
+</li>
+{% else %}
+<li class="empty">No related cases found.</li>
+{% endfor %}
+</ol>
 </article>
 
 

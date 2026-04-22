@@ -5,6 +5,7 @@ from detection.rules import (
     port_scan,
     privilege_escalation,
     recon_command_burst,
+    suspicious_outbound_callback,
     ssh_bruteforce,
     sudo_failures,
     suspicious_login,
@@ -22,6 +23,7 @@ RULES = (
     sudo_failures,
     recon_command_burst,
     data_exfiltration,
+    suspicious_outbound_callback,
 )
 
 

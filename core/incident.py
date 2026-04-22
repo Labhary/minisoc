@@ -77,6 +77,32 @@ def list_suppressed_alerts():
     return incident_store.list_suppressed_alerts()
 
 
+def create_watchlist_entry(entry_type, value, reason=""):
+    return incident_store.create_watchlist_entry(entry_type, value, reason=reason)
+
+
+def create_watchlist_entry_from_incident(incident_id, entry_type, reason=""):
+    selected_incident = get_incident(incident_id)
+    if not selected_incident:
+        return None
+
+    normalized_type = incident_store.normalize_watchlist_type(entry_type)
+    value = selected_incident["ip"] if normalized_type == "IP" else selected_incident["user"]
+    return create_watchlist_entry(normalized_type, value, reason=reason)
+
+
+def list_watchlist_entries():
+    return incident_store.list_watchlist_entries()
+
+
+def delete_watchlist_entry(entry_id):
+    return incident_store.delete_watchlist_entry(entry_id)
+
+
+def watchlist_matches(ip, user):
+    return incident_store.watchlist_matches(ip, user)
+
+
 def delete_suppression_rule(rule_id):
     return incident_store.delete_suppression_rule(rule_id)
 

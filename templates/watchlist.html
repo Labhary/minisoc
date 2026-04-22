@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watchlist · MiniSOC</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+<style>
+.danger-btn{
+border:1px solid rgba(255,107,107,.55);
+border-radius:8px;
+padding:8px 12px;
+background:rgba(255,107,107,.12);
+color:#ffb4b4;
+cursor:pointer;
+font-weight:700;
+}
+.danger-btn:hover{
+border-color:#ff6b6b;
+color:#fff;
+}
+.inline-form{
+margin:0;
+}
+.empty-state{
+padding:18px;
+color:#96a6b8;
+}
+</style>
+</head>
+
+<body>
+<main class="shell">
+
+<header class="topbar">
+<div>
+<p class="eyebrow"><a href="{{ url_for('index') }}">MiniSOC</a></p>
+<h1>Watchlist Management</h1>
+<a href="{{ url_for('suppression_rules') }}">Suppression Rules</a>
+</div>
+<div class="status-pill">{{ entries|length }} entries</div>
+</header>
+
+<article class="panel">
+<div class="panel-heading">
+<h2>IOC Watchlist</h2>
+<span>Newest first</span>
+</div>
+
+{% if entries %}
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Type</th>
+<th>Value</th>
+<th>Reason</th>
+<th>Created</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+{% for entry in entries %}
+<tr>
+<td>{{ entry.id }}</td>
+<td>{{ entry.type }}</td>
+<td>{{ entry.value }}</td>
+<td>{{ entry.reason or "No reason provided." }}</td>
+<td>{{ entry.created_at }}</td>
+<td>
+<form class="inline-form" method="post" action="{{ url_for('delete_watchlist_entry', entry_id=entry.id) }}">
+<button class="danger-btn" type="submit">Unwatch</button>
+</form>
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<div class="empty-state">No watchlist entries.</div>
+{% endif %}
+</article>
+
+</main>
+</body>
+</html>

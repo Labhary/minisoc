@@ -89,6 +89,51 @@ MITRE_ATTACK = {
         "technique_id": "T1041",
         "technique_name": "Exfiltration Over C2 Channel",
     },
+    "SUSPICIOUS_OUTBOUND_CALLBACK": {
+        "tactic": "Command and Control",
+        "technique_id": "T1095",
+        "technique_name": "Non-Application Layer Protocol",
+    },
+}
+
+DEFAULT_ANALYST_GUIDANCE = [
+    "Review the alert timeline and raw evidence for trigger context.",
+    "Validate the source IP, user, and affected host against known activity.",
+    "Check related cases, watchlist matches, and recent activity for recurrence.",
+    "Document findings and set disposition before resolving or suppressing.",
+]
+
+ANALYST_GUIDANCE = {
+    "PORT_SCAN": [
+        "Confirm the scanned ports and target host from the timeline.",
+        "Check whether the source IP is known, internal, or previously observed.",
+        "Look for follow-on login attempts or service probes from the same IP.",
+        "Block or watchlist the source if scanning is unauthorized.",
+    ],
+    "SSH_BRUTE_FORCE": [
+        "Review failed login count, usernames, and source IP reputation.",
+        "Confirm whether any successful SSH login followed the failures.",
+        "Check the targeted account for lockouts, MFA prompts, or password resets.",
+        "Watchlist or suppress only after validating expected scanner behavior.",
+    ],
+    "PRIVILEGE_ESCALATION": [
+        "Verify the elevated command, target user, and execution timestamp.",
+        "Confirm whether the user normally performs administrative actions.",
+        "Review nearby authentication and command history for compromise signs.",
+        "Escalate containment if elevation appears unauthorized.",
+    ],
+    "SUSPICIOUS_OUTBOUND_CALLBACK": [
+        "Identify the destination host, port, and process or command involved.",
+        "Check whether the destination is approved business infrastructure.",
+        "Review surrounding commands for download, shell, or persistence behavior.",
+        "Contain the host if callback activity appears unauthorized.",
+    ],
+    "POSSIBLE_DATA_EXFILTRATION": [
+        "Confirm the file path, transfer command, and destination endpoint.",
+        "Estimate data sensitivity and transfer volume from available evidence.",
+        "Check whether the user or host has approved data-transfer activity.",
+        "Preserve evidence and escalate if sensitive data may have left the network.",
+    ],
 }
 
 
@@ -154,6 +199,23 @@ def suppression_audit():
 def suppressed_alerts():
     alerts = incident_service.list_suppressed_alerts()
     return render_template("suppressed_alerts.html", alerts=alerts)
+
+
+@app.route("/validation-matrix")
+def validation_matrix():
+    return render_template("validation_matrix.html")
+
+
+@app.route("/watchlist")
+def watchlist_management():
+    entries = incident_service.list_watchlist_entries()
+    return render_template("watchlist.html", entries=entries)
+
+
+@app.route("/watchlist/<int:entry_id>/delete", methods=["POST"])
+def delete_watchlist_entry(entry_id):
+    incident_service.delete_watchlist_entry(entry_id)
+    return redirect(url_for("watchlist_management"))
 
 
 @app.route("/suppression-rules/<int:rule_id>/delete", methods=["POST"])
@@ -284,6 +346,25 @@ def suppress_incident_pattern(case_id):
     return redirect(url_for("incident_detail", case_id=case_id))
 
 
+@app.route("/incidents/<case_id>/watchlist", methods=["POST"])
+def watchlist_incident_ioc(case_id):
+    entry_type = request.form.get("type", "")
+    reason = request.form.get("reason", "").strip()
+    try:
+        entry = incident_service.create_watchlist_entry_from_incident(
+            case_id,
+            entry_type,
+            reason=reason,
+        )
+    except ValueError:
+        abort(400)
+
+    if not entry:
+        abort(404)
+
+    return redirect(url_for("incident_detail", case_id=case_id))
+
+
 @app.route("/incidents/bulk/owner", methods=["POST"])
 def bulk_assign_owner():
     incident_ids = selected_incident_ids()
@@ -348,7 +429,10 @@ def fetch_incidents(connection):
             id DESC
         """
     ).fetchall()
-    return [incident_from_row(row) for row in rows]
+    incidents = [incident_from_row(row) for row in rows]
+    add_recurrence_context(incidents)
+    add_watchlist_context(incidents)
+    return incidents
 
 
 def fetch_incident(connection, case_id):
@@ -366,7 +450,11 @@ def fetch_incident(connection, case_id):
     if not row:
         return None
 
-    return incident_from_row(row)
+    incident = incident_from_row(row)
+    add_recurrence_context([incident], connection)
+    incident["related_cases"] = related_cases_for_incident(connection, incident)
+    incident["watchlist"] = watchlist_context_for_incident(incident)
+    return incident
 
 
 def fetch_recent_alerts(connection, limit=12):
@@ -402,9 +490,93 @@ def incident_from_row(row):
     incident["mitre_tactic"] = incident["mitre"]["tactic"]
     incident["mitre_technique_id"] = incident["mitre"]["technique_id"]
     incident["mitre_technique_name"] = incident["mitre"]["technique_name"]
+    incident["analyst_guidance"] = analyst_guidance(incident["alert_type"])
     incident["age_label"] = age_label(incident["last_update"])
     incident["sla_class"] = sla_class(incident)
     return incident
+
+
+def add_recurrence_context(incidents, connection=None):
+    if connection is None:
+        all_incidents = incidents
+    else:
+        rows = connection.execute(
+            """
+            SELECT id, ip, user
+            FROM incidents
+            """
+        ).fetchall()
+        all_incidents = [dict(row) for row in rows]
+
+    for incident in incidents:
+        previous_ip_cases = [
+            candidate
+            for candidate in all_incidents
+            if candidate["id"] != incident["id"] and candidate["ip"] == incident["ip"]
+        ]
+        previous_user_cases = [
+            candidate
+            for candidate in all_incidents
+            if candidate["id"] != incident["id"] and candidate["user"] == incident["user"]
+        ]
+        incident["recurrence"] = {
+            "previous_ip_cases": len(previous_ip_cases),
+            "previous_user_cases": len(previous_user_cases),
+            "seen_before": bool(previous_ip_cases or previous_user_cases),
+        }
+
+
+def related_cases_for_incident(connection, incident):
+    rows = connection.execute(
+        """
+        SELECT id, ip, user, alert_type, severity, status, last_update
+        FROM incidents
+        WHERE id != ?
+          AND (ip = ? OR user = ?)
+        ORDER BY last_update DESC, id DESC
+        """,
+        (incident["id"], incident["ip"], incident["user"]),
+    ).fetchall()
+
+    related_cases = []
+    for row in rows:
+        related = dict(row)
+        related_cases.append(
+            {
+                "id": related["id"],
+                "alert_type": related["alert_type"],
+                "severity": related["severity"],
+                "status": related["status"],
+                "relation": related_case_relation(incident, related),
+            }
+        )
+
+    return related_cases
+
+
+def related_case_relation(incident, related):
+    same_ip = related["ip"] == incident["ip"]
+    same_user = related["user"] == incident["user"]
+    if same_ip and same_user:
+        return "Same IP + User"
+    if same_ip:
+        return "Same IP"
+    return "Same User"
+
+
+def add_watchlist_context(incidents):
+    for incident in incidents:
+        incident["watchlist"] = watchlist_context_for_incident(incident)
+
+
+def watchlist_context_for_incident(incident):
+    matches = incident_service.watchlist_matches(incident["ip"], incident["user"])
+    labels = [f"{entry['type']}: {entry['value']}" for entry in matches]
+    return {
+        "matches": matches,
+        "is_watchlisted": bool(matches),
+        "label": ", ".join(labels) if labels else "Clear",
+    }
 
 
 def count_by(items, field):
@@ -439,6 +611,10 @@ def mitre_attack(alert_type):
             "technique_name": "Unknown",
         },
     )
+
+
+def analyst_guidance(alert_type):
+    return list(ANALYST_GUIDANCE.get(alert_type, DEFAULT_ANALYST_GUIDANCE))
 
 
 def build_incident_pdf(incident):

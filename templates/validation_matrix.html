@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Validation Matrix · MiniSOC</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+<style>
+.matrix-intro{
+margin-bottom:16px;
+color:#96a6b8;
+}
+.matrix-table td{
+vertical-align:top;
+white-space:normal;
+line-height:1.45;
+}
+.matrix-table td:nth-child(4),
+.matrix-table td:nth-child(5),
+.matrix-table td:nth-child(6){
+text-align:center;
+white-space:nowrap;
+}
+.check-cell{
+font-size:20px;
+color:#96a6b8;
+}
+.notes-cell{
+min-width:220px;
+color:#96a6b8;
+}
+</style>
+</head>
+
+<body>
+<main class="shell">
+
+<header class="topbar">
+<div>
+<p class="eyebrow"><a href="{{ url_for('index') }}">MiniSOC</a></p>
+<h1>Attack Validation Matrix</h1>
+<a href="{{ url_for('watchlist_management') }}">Watchlist</a>
+<a href="{{ url_for('suppression_rules') }}">Suppression Rules</a>
+</div>
+<div class="status-pill">Kali lab checklist</div>
+</header>
+
+<p class="matrix-intro">
+Use this page during the final validation pass to record whether each planned attack path produced the expected MiniSOC signal and evidence.
+</p>
+
+<article class="panel">
+<div class="panel-heading">
+<h2>Planned Scenarios</h2>
+<span>Current detections only</span>
+</div>
+
+<div class="table-wrap">
+<table class="matrix-table">
+<thead>
+<tr>
+<th>Scenario</th>
+<th>Attack tool / method</th>
+<th>Expected MiniSOC alert</th>
+<th>Detected</th>
+<th>Partial</th>
+<th>Missed</th>
+<th>Expected evidence to capture</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Port scan</td>
+<td>Nmap TCP scan or equivalent firewall probe burst against the target host.</td>
+<td><strong>PORT_SCAN</strong><br>Severity: HIGH</td>
+<td class="check-cell">[ ]</td>
+<td class="check-cell">[ ]</td>
+<td class="check-cell">[ ]</td>
+<td>Source IP, scanned ports, dashboard incident row, incident detail timeline, raw log lines.</td>
+<td class="notes-cell">Notes:</td>
+</tr>
+<tr>
+<td>SSH brute force</td>
+<td>Hydra or repeated SSH failed-password attempts against one account or invalid users.</td>
+<td><strong>SSH_BRUTE_FORCE</strong><br>Severity: HIGH</td>
+<td class="check-cell">[ ]</td>
+<td class="check-cell">[ ]</td>
+<td class="check-cell">[ ]</td>
+<td>Attacker IP, username list or target user, failed attempt count, incident detail timeline, alert payload.</td>
+<td class="notes-cell">Notes:</td>
+</tr>
+<tr>
+<td>Successful login + privilege escalation</td>
+<td>SSH login followed by sudo, su, or equivalent root-command activity captured in auth logs.</td>
+<td><strong>PRIVILEGE_ESCALATION</strong><br>Severity: CRITICAL</td>
+<td class="check-cell">[ ]</td>
+<td class="check-cell">[ ]</td>
+<td class="check-cell">[ ]</td>
+<td>Successful login evidence, elevated command, affected user, dashboard severity, incident detail MITRE section.</td>
+<td class="notes-cell">Notes:</td>
+</tr>
+<tr>
+<td>Suspicious outbound callback / reverse shell</td>
+<td>Reverse-shell-style command such as bash over /dev/tcp, nc -e, socat EXEC, or FIFO/netcat shell pattern in command logs.</td>
+<td><strong>SUSPICIOUS_OUTBOUND_CALLBACK</strong><br>Severity: HIGH</td>
+<td class="check-cell">[ ]</td>
+<td class="check-cell">[ ]</td>
+<td class="check-cell">[ ]</td>
+<td>Command string, user, local source context, callback host/port visible in command, incident detail timeline.</td>
+<td class="notes-cell">Notes:</td>
+</tr>
+<tr>
+<td>Exfiltration simulation</td>
+<td>Repeated scp, rsync, curl, or wget transfer commands within the configured detection window.</td>
+<td><strong>POSSIBLE_DATA_EXFILTRATION</strong><br>Severity: HIGH</td>
+<td class="check-cell">[ ]</td>
+<td class="check-cell">[ ]</td>
+<td class="check-cell">[ ]</td>
+<td>Transfer commands, destination, file path or payload name, alert count, incident detail timeline.</td>
+<td class="notes-cell">Notes:</td>
+</tr>
+</tbody>
+</table>
+</div>
+</article>
+
+</main>
+</body>
+</html>
