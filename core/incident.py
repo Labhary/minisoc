@@ -365,6 +365,7 @@ def update_incident(alert, timeline, success, compromise):
 
     # NEW incident
     if key not in incidents:
+        evidence = evidence_from_alert(alert)
         incidents[key] = {
             "id": None,
             "legacy_id": get_legacy_incident_id(alert),
@@ -374,8 +375,9 @@ def update_incident(alert, timeline, success, compromise):
             "severity": alert["severity"],
             "start": alert["start"],
             "end": alert["end"],
-            "attempts": alert["attempts"],
+            "attempts": evidence.get("unique_port_count", alert["attempts"]),
             "timeline": timeline,
+            "evidence": evidence,
             "status": status,
             "triage_recommendation": triage_recommendation(alert),
             "disposition": "UNTRIAGED",
@@ -395,6 +397,7 @@ def update_incident(alert, timeline, success, compromise):
     # UPDATE existing incident
     else:
         inc = incidents[key]
+        evidence = merge_evidence(inc.get("evidence", {}), alert)
 
         inc["alert_type"] = alert["type"]
         inc["severity"] = highest_severity(inc["severity"], alert["severity"])
@@ -402,8 +405,9 @@ def update_incident(alert, timeline, success, compromise):
         inc.setdefault("disposition", "UNTRIAGED")
         inc.setdefault("resolution_reason", "UNSET")
         inc["end"] = alert["end"]
-        inc["attempts"] = alert["attempts"]
+        inc["attempts"] = evidence.get("unique_port_count", alert["attempts"])
         inc["timeline"] = timeline
+        inc["evidence"] = evidence
         inc["last_update"] = now
 
         if inc["status"] != "RESOLVED":
@@ -418,6 +422,55 @@ def update_incident(alert, timeline, success, compromise):
 
     incident_store.save_incident_record(incidents[key])
     return incidents[key]
+
+
+def evidence_from_alert(alert):
+    if alert["type"] != "PORT_SCAN":
+        return {}
+
+    ports = sorted(set(alert.get("observed_ports") or alert.get("ports") or []))
+    destination_ips = sorted(set(alert.get("destination_ips") or []))
+    dst_ip = alert.get("dst_ip", "")
+    if dst_ip and dst_ip not in destination_ips:
+        destination_ips.append(dst_ip)
+        destination_ips.sort()
+
+    return {
+        "src_ip": alert["ip"],
+        "dst_ip": dst_ip,
+        "destination_ips": destination_ips,
+        "unique_port_count": alert.get("unique_port_count", len(ports)),
+        "observed_ports": ports,
+        "scan_start": alert.get("scan_start", alert.get("timestamp", "")),
+        "scan_end": alert.get("scan_end", alert.get("timestamp", "")),
+    }
+
+
+def merge_evidence(existing, alert):
+    incoming = evidence_from_alert(alert)
+    if not incoming:
+        return existing or {}
+
+    existing = existing or {}
+    merged = dict(existing)
+    observed_ports = sorted(set(existing.get("observed_ports", [])) | set(incoming["observed_ports"]))
+    destination_ips = sorted(
+        set(existing.get("destination_ips", [])) | set(incoming.get("destination_ips", []))
+    )
+
+    merged.update(incoming)
+    merged["observed_ports"] = observed_ports
+    merged["unique_port_count"] = len(observed_ports)
+    merged["destination_ips"] = destination_ips
+    if len(destination_ips) == 1:
+        merged["dst_ip"] = destination_ips[0]
+    elif len(destination_ips) > 1:
+        merged["dst_ip"] = ""
+
+    if existing.get("scan_start"):
+        merged["scan_start"] = min(existing["scan_start"], incoming["scan_start"])
+    merged["scan_end"] = max(existing.get("scan_end", ""), incoming["scan_end"])
+    return merged
 
 
 def persist_incident(incident):

@@ -420,7 +420,7 @@ def fetch_incidents(connection):
         """
         SELECT id, legacy_id, ip, user, alert_type, severity, owner, status, attempts,
                start, end, last_update, triage_recommendation, disposition,
-               resolution_reason, timeline, notes, history
+               resolution_reason, timeline, notes, history, evidence
         FROM incidents
         ORDER BY
             CASE WHEN disposition = 'UNTRIAGED' THEN 0 ELSE 1 END,
@@ -440,7 +440,7 @@ def fetch_incident(connection, case_id):
         """
         SELECT id, legacy_id, ip, user, alert_type, severity, owner, status, attempts,
                start, end, last_update, triage_recommendation, disposition,
-               resolution_reason, timeline, notes, history
+               resolution_reason, timeline, notes, history, evidence
         FROM incidents
         WHERE id = ? OR legacy_id = ?
         """,
@@ -482,6 +482,7 @@ def incident_from_row(row):
     incident["timeline"] = json.loads(incident["timeline"])
     incident["notes"] = json.loads(incident["notes"])
     incident["history"] = json.loads(incident["history"])
+    incident["evidence"] = json.loads(incident.get("evidence") or "{}")
     incident["owner"] = incident.get("owner") or ""
     incident["triage_recommendation"] = incident.get("triage_recommendation") or "NEEDS_REVIEW"
     incident["disposition"] = incident.get("disposition") or "UNTRIAGED"

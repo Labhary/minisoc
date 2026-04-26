@@ -1,5 +1,5 @@
 from cli import handle_command, parse_args, print_incident_update
-from core.collector import LOG_FILE, follow_logs
+from core.collector import default_log_files, follow_logs
 from core.parser import parse_line
 from core.alert import save_alert
 from core.incident import update_incident
@@ -28,7 +28,9 @@ def main():
 
     print("MiniSOC started...")
 
-    for line in follow_logs(log_file=args.log or LOG_FILE, replay=args.replay):
+    log_files = (args.log,) if args.log else default_log_files(args.replay)
+
+    for line in follow_logs(log_file=log_files, replay=args.replay):
 
         event = parse_line(line)
 

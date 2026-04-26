@@ -6,6 +6,7 @@ from pathlib import Path
 
 from core import alert as alert_store
 from core import incident
+from core.collector import LOG_FILE, UFW_LOG_FILE, default_log_files
 from core.parser import parse_line
 from dashboard import app as dashboard_app
 from dashboard import analyst_guidance
@@ -43,6 +44,10 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertIn("POSSIBLE_SESSION_HIJACK", first_run)
         self.assertIn("RECON_COMMAND_BURST", first_run)
         self.assertIn("POSSIBLE_DATA_EXFILTRATION", first_run)
+
+    def test_live_mode_defaults_to_auth_and_ufw_logs(self):
+        self.assertEqual(default_log_files(replay=True), (LOG_FILE,))
+        self.assertEqual(default_log_files(replay=False), (LOG_FILE, UFW_LOG_FILE))
 
     def test_severity_ranking(self):
         self.assertEqual(incident.highest_severity("LOW", "CRITICAL"), "CRITICAL")
@@ -1708,6 +1713,270 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(len(correlated), 1)
         self.assertEqual(correlated[0]["type"], "MULTI_STAGE_INTRUSION")
         self.assertEqual(correlated[0]["severity"], "CRITICAL")
+
+    def test_parser_extracts_real_ufw_fields(self):
+        event = parse_line(
+            "Apr 26 09:14:23 ubuntu kernel: [UFW BLOCK] IN=enp0s3 OUT= "
+            "MAC=00 SRC=192.168.56.102 DST=192.168.56.101 LEN=44 "
+            "TOS=0x00 PREC=0x00 TTL=64 ID=12345 PROTO=TCP SPT=45678 DPT=80 "
+            "WINDOW=1024 RES=0x00 SYN URGP=0"
+        )
+
+        self.assertEqual(event["event_type"], "port_probe")
+        self.assertEqual(event["timestamp"].strftime("%m-%d %H:%M:%S"), "04-26 09:14:23")
+        self.assertEqual(event["src_ip"], "192.168.56.102")
+        self.assertEqual(event["ip"], "192.168.56.102")
+        self.assertEqual(event["dst_ip"], "192.168.56.101")
+        self.assertEqual(event["dst_port"], 80)
+        self.assertEqual(event["port"], 80)
+        self.assertEqual(event["protocol"], "TCP")
+        self.assertEqual(event["action"], "BLOCK")
+
+    def test_real_ufw_nmap_scan_creates_high_port_scan_incident(self):
+        self.reset_runtime_state()
+        alerts = []
+        ports = [22, 80, 443, 445, 3389]
+
+        for index, port in enumerate(ports):
+            event = parse_line(
+                f"Apr 26 09:14:2{index} ubuntu kernel: [UFW BLOCK] IN=enp0s3 OUT= "
+                "MAC=00 SRC=192.168.56.102 DST=192.168.56.101 "
+                f"PROTO=TCP SPT={45670 + index} DPT={port} SYN"
+            )
+            alerts.extend(process_event(event))
+
+        port_scan_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "PORT_SCAN"
+        ]
+
+        self.assertEqual(len(port_scan_alerts), 1)
+        alert = port_scan_alerts[0]
+        self.assertEqual(alert["severity"], "HIGH")
+        self.assertEqual(alert["ip"], "192.168.56.102")
+        self.assertEqual(alert["attempts"], 5)
+        self.assertEqual(alert["unique_port_count"], 5)
+        self.assertEqual(alert["ports"], ports)
+        self.assertEqual(alert["observed_ports"], ports)
+        self.assertEqual(alert["src_ip"], "192.168.56.102")
+        self.assertEqual(alert["dst_ip"], "192.168.56.101")
+        self.assertEqual(alert["scan_start"].endswith("09:14:20"), True)
+        self.assertEqual(alert["scan_end"].endswith("09:14:24"), True)
+
+        updated = incident.update_incident(
+            alert,
+            timeline_from_alert(alert),
+            success=False,
+            compromise=False,
+        )
+
+        self.assertEqual(updated["alert_type"], "PORT_SCAN")
+        self.assertEqual(updated["severity"], "HIGH")
+        self.assertEqual(updated["ip"], "192.168.56.102")
+        self.assertEqual(updated["user"], "unknown")
+        self.assertEqual(updated["attempts"], 5)
+        self.assertEqual(updated["evidence"]["unique_port_count"], 5)
+        self.assertEqual(updated["evidence"]["observed_ports"], ports)
+        self.assertEqual(updated["evidence"]["src_ip"], "192.168.56.102")
+        self.assertEqual(updated["evidence"]["dst_ip"], "192.168.56.101")
+
+    def test_port_scan_incident_evidence_merges_later_alert_window(self):
+        self.reset_runtime_state()
+        first_ports = [22, 80, 443, 445, 3389]
+
+        for index, port in enumerate(first_ports):
+            event = parse_line(
+                f"Apr 26 09:14:2{index} ubuntu kernel: [UFW BLOCK] IN=enp0s3 OUT= "
+                "MAC=00 SRC=192.168.56.102 DST=192.168.56.101 "
+                f"PROTO=TCP SPT={45670 + index} DPT={port} SYN"
+            )
+            for alert in process_event(event):
+                incident.update_incident(
+                    alert,
+                    timeline_from_alert(alert),
+                    success=False,
+                    compromise=False,
+                )
+
+        later_event = parse_line(
+            "Apr 26 09:14:55 ubuntu kernel: [UFW BLOCK] IN=enp0s3 OUT= "
+            "MAC=00 SRC=192.168.56.102 DST=192.168.56.101 "
+            "PROTO=TCP SPT=45699 DPT=8080 SYN"
+        )
+        later_alerts = process_event(later_event)
+
+        self.assertEqual(len(later_alerts), 1)
+        updated = incident.update_incident(
+            later_alerts[0],
+            timeline_from_alert(later_alerts[0]),
+            success=False,
+            compromise=False,
+        )
+
+        self.assertEqual(updated["id"], incident.list_incidents()[0]["id"])
+        self.assertEqual(updated["attempts"], 6)
+        self.assertEqual(updated["evidence"]["unique_port_count"], 6)
+        self.assertEqual(updated["evidence"]["observed_ports"], [22, 80, 443, 445, 3389, 8080])
+        self.assertEqual(updated["evidence"]["scan_start"].endswith("09:14:20"), True)
+        self.assertEqual(updated["evidence"]["scan_end"].endswith("09:14:55"), True)
+        self.assertEqual(updated["user"], "unknown")
+
+    def test_port_scan_continuing_new_ports_update_same_incident_during_cooldown(self):
+        self.reset_runtime_state()
+        ports = [22, 80, 443, 445, 3389, 8080, 8443]
+        created = None
+        updated = None
+
+        for index, port in enumerate(ports):
+            event = parse_line(
+                f"Apr 26 09:14:{20 + index:02d} ubuntu kernel: [UFW BLOCK] IN=enp0s3 OUT= "
+                "MAC=00 SRC=192.168.56.102 DST=192.168.56.101 "
+                f"PROTO=TCP SPT={45670 + index} DPT={port} SYN"
+            )
+            for alert in process_event(event):
+                incident_update = incident.update_incident(
+                    alert,
+                    timeline_from_alert(alert),
+                    success=False,
+                    compromise=False,
+                )
+                if created is None:
+                    created = incident_update
+                updated = incident_update
+
+        self.assertIsNotNone(created)
+        self.assertEqual(created["id"], updated["id"])
+        self.assertEqual(len(incident.list_incidents()), 1)
+        self.assertEqual(updated["attempts"], 7)
+        self.assertEqual(updated["severity"], "HIGH")
+        self.assertEqual(updated["end"], "09:14:26")
+        self.assertEqual(updated["evidence"]["unique_port_count"], 7)
+        self.assertEqual(updated["evidence"]["observed_ports"], ports)
+        self.assertEqual(updated["evidence"]["scan_end"].endswith("09:14:26"), True)
+        self.assertEqual(updated["user"], "unknown")
+
+    def test_port_scan_reaches_critical_at_twenty_unique_ports(self):
+        self.reset_runtime_state()
+        updated = None
+
+        for index, port in enumerate(range(1, 21)):
+            event = parse_line(
+                f"Apr 26 09:15:{index:02d} ubuntu kernel: [UFW BLOCK] IN=enp0s3 OUT= "
+                "MAC=00 SRC=192.168.56.102 DST=192.168.56.101 "
+                f"PROTO=TCP SPT={46000 + index} DPT={port} SYN"
+            )
+            for alert in process_event(event):
+                updated = incident.update_incident(
+                    alert,
+                    timeline_from_alert(alert),
+                    success=False,
+                    compromise=False,
+                )
+
+        self.assertIsNotNone(updated)
+        self.assertEqual(len(incident.list_incidents()), 1)
+        self.assertEqual(updated["severity"], "CRITICAL")
+        self.assertEqual(updated["attempts"], 20)
+        self.assertEqual(updated["evidence"]["unique_port_count"], 20)
+        self.assertEqual(updated["evidence"]["observed_ports"], list(range(1, 21)))
+
+    def test_port_scan_aggregates_fifty_port_rapid_ufw_scan(self):
+        self.reset_runtime_state()
+        updated = None
+
+        for index, port in enumerate(range(1, 51)):
+            event = parse_line(
+                f"Apr 26 09:16:{index:02d} ubuntu kernel: [UFW BLOCK] IN=enp0s3 OUT= "
+                "MAC=00 SRC=192.168.56.102 DST=192.168.56.101 "
+                f"PROTO=TCP SPT={47000 + index} DPT={port} SYN"
+            )
+            for alert in process_event(event):
+                updated = incident.update_incident(
+                    alert,
+                    timeline_from_alert(alert),
+                    success=False,
+                    compromise=False,
+                )
+
+        incidents = incident.list_incidents()
+        self.assertIsNotNone(updated)
+        self.assertEqual(len(incidents), 1)
+        self.assertEqual(updated["id"], incidents[0]["id"])
+        self.assertEqual(updated["severity"], "CRITICAL")
+        self.assertEqual(updated["attempts"], 50)
+        self.assertEqual(updated["end"], "09:16:49")
+        self.assertEqual(updated["evidence"]["unique_port_count"], 50)
+        self.assertEqual(updated["evidence"]["observed_ports"], list(range(1, 51)))
+        self.assertEqual(updated["evidence"]["scan_start"].endswith("09:16:00"), True)
+        self.assertEqual(updated["evidence"]["scan_end"].endswith("09:16:49"), True)
+
+    def test_port_scan_ignores_reverse_victim_ephemeral_noise(self):
+        self.reset_runtime_state()
+        updated = None
+
+        for index, port in enumerate(range(1, 51)):
+            inbound_event = parse_line(
+                f"Apr 26 09:17:{index:02d} ubuntu kernel: [UFW BLOCK] IN=enp0s3 OUT= "
+                "MAC=00 SRC=192.168.56.102 DST=192.168.56.101 "
+                f"PROTO=TCP SPT={48000 + index} DPT={port} SYN"
+            )
+            for alert in process_event(inbound_event):
+                updated = incident.update_incident(
+                    alert,
+                    timeline_from_alert(alert),
+                    success=False,
+                    compromise=False,
+                )
+
+            reverse_event = parse_line(
+                f"Apr 26 09:17:{index:02d} ubuntu kernel: [UFW BLOCK] IN=enp0s3 OUT= "
+                "MAC=00 SRC=192.168.56.101 DST=192.168.56.102 "
+                f"PROTO=TCP SPT={port} DPT={50000 + index} ACK"
+            )
+            self.assertEqual(process_event(reverse_event), [])
+
+        incidents = incident.list_incidents()
+        self.assertIsNotNone(updated)
+        self.assertEqual(len(incidents), 1)
+        self.assertEqual(incidents[0]["ip"], "192.168.56.102")
+        self.assertEqual(incidents[0]["user"], "unknown")
+        self.assertEqual(incidents[0]["attempts"], 50)
+        self.assertEqual(incidents[0]["severity"], "CRITICAL")
+        self.assertEqual(incidents[0]["evidence"]["dst_ip"], "192.168.56.101")
+        self.assertEqual(incidents[0]["evidence"]["observed_ports"], list(range(1, 51)))
+
+    def test_incident_detail_renders_port_scan_evidence(self):
+        alert = self.alert("PORT_SCAN", "HIGH", ip="192.168.56.102", user="unknown")
+        alert.update({
+            "attempts": 5,
+            "unique_port_count": 5,
+            "ports": [22, 80, 443, 445, 3389],
+            "observed_ports": [22, 80, 443, 445, 3389],
+            "src_ip": "192.168.56.102",
+            "dst_ip": "192.168.56.101",
+            "destination_ips": ["192.168.56.101"],
+            "scan_start": "2026-04-26 09:14:20",
+            "scan_end": "2026-04-26 09:14:24",
+        })
+        created = incident.update_incident(
+            alert,
+            timeline_from_alert(alert),
+            success=False,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            response = client.get(f"/incidents/{created['id']}")
+
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Port Scan Evidence", html)
+        self.assertIn("192.168.56.102", html)
+        self.assertIn("192.168.56.101", html)
+        self.assertIn("Unique Ports", html)
+        self.assertIn("Observed Ports", html)
+        self.assertIn("22, 80, 443, 445, 3389", html)
+        self.assertIn("2026-04-26 09:14:20 - 2026-04-26 09:14:24", html)
 
     def test_suspicious_outbound_callback_rule_triggers_on_reverse_shell_command(self):
         event = parse_line(

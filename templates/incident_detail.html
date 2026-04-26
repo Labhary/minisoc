@@ -115,6 +115,23 @@ margin-right:8px;
 <div><dt>Window</dt><dd>{{ incident.start }} - {{ incident.end }}</dd></div>
 </dl>
 
+{% if incident.alert_type == "PORT_SCAN" and incident.evidence %}
+<div class="evidence-block">
+<h3>Port Scan Evidence</h3>
+<dl class="summary-list">
+<div><dt>Source IP</dt><dd>{{ incident.evidence.src_ip or incident.ip }}</dd></div>
+{% if incident.evidence.dst_ip %}
+<div><dt>Destination IP</dt><dd>{{ incident.evidence.dst_ip }}</dd></div>
+{% elif incident.evidence.destination_ips %}
+<div><dt>Destination IPs</dt><dd>{{ incident.evidence.destination_ips|join(", ") }}</dd></div>
+{% endif %}
+<div><dt>Unique Ports</dt><dd>{{ incident.evidence.unique_port_count }}</dd></div>
+<div><dt>Observed Ports</dt><dd>{{ incident.evidence.observed_ports|join(", ") }}</dd></div>
+<div><dt>Scan Window</dt><dd>{{ incident.evidence.scan_start }} - {{ incident.evidence.scan_end }}</dd></div>
+</dl>
+</div>
+{% endif %}
+
 <a class="report-btn" href="{{ url_for('incident_report', case_id=incident.id) }}">Export PDF Report</a>
 
 <form method="post" action="{{ url_for('assign_owner', case_id=incident.id) }}">

@@ -45,8 +45,11 @@ def process_event(event):
 def reset_state():
     state_names = (
         "attempts",
+        "aggregate_scans",
         "last_alert_time",
+        "last_alert_ports",
         "probes",
+        "protected_hosts",
         "known_ips",
         "login_hours",
         "failures",

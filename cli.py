@@ -1,7 +1,7 @@
 import argparse
 
 from core.alert import reset_persistence as reset_alerts
-from core.collector import LOG_FILE
+from core.collector import LOG_FILE, UFW_LOG_FILE
 from core.incident import (
     get_incident,
     list_incidents,
@@ -18,7 +18,10 @@ def parse_args():
     parser.add_argument(
         "--log",
         default=None,
-        help=f"Path to the auth log file. Defaults to {LOG_FILE} in live mode.",
+        help=(
+            f"Path to a single log file. Defaults to {LOG_FILE} in replay mode "
+            f"and {LOG_FILE} plus {UFW_LOG_FILE} in live mode."
+        ),
     )
     parser.add_argument(
         "--replay",
