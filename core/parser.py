@@ -1,8 +1,8 @@
 from datetime import datetime
 import re
 
-failed_pattern = re.compile(r"Failed password for (invalid user )?([^\s]+) from ([\d\.]+)")
-success_pattern = re.compile(r"Accepted .* for ([^\s]+) from ([\d\.]+)")
+failed_pattern = re.compile(r"Failed password for (invalid user )?([^\s]+) from ([\d\.]+) port (\d+)")
+success_pattern = re.compile(r"Accepted .* for ([^\s]+) from ([\d\.]+) port (\d+)")
 ufw_action_pattern = re.compile(r"\[UFW\s+([A-Z]+)\]")
 key_value_pattern = re.compile(r"\b([A-Z]+)=([^\s]+)")
 sudo_pattern = re.compile(r"sudo: ([^\s]+) : .*USER=root ; COMMAND=(.+)")
@@ -26,6 +26,8 @@ def parse_line(line):
             "timestamp": timestamp,
             "user": failed_match.group(2),
             "ip": failed_match.group(3),
+            "src_ip": failed_match.group(3),
+            "src_port": int(failed_match.group(4)),
             "invalid_user": failed_match.group(1) is not None,
             "event_type": "failed_login",
             "raw": line
@@ -38,6 +40,8 @@ def parse_line(line):
             "timestamp": timestamp,
             "user": success_match.group(1),
             "ip": success_match.group(2),
+            "src_ip": success_match.group(2),
+            "src_port": int(success_match.group(3)),
             "event_type": "success_login",
             "raw": line
         }

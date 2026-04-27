@@ -13,6 +13,8 @@ from core import incident_store
 
 app = Flask(__name__)
 
+SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
+
 MITRE_ATTACK = {
     "PORT_SCAN": {
         "tactic": "Reconnaissance",
@@ -33,6 +35,11 @@ MITRE_ATTACK = {
         "tactic": "Credential Access",
         "technique_id": "T1110",
         "technique_name": "Brute Force",
+    },
+    "SSH_PASSWORD_SPRAY": {
+        "tactic": "Credential Access",
+        "technique_id": "T1110.003",
+        "technique_name": "Password Spraying",
     },
     "INVALID_USER_SPRAY": {
         "tactic": "Credential Access",
@@ -153,7 +160,7 @@ def index():
         recent_alerts = fetch_recent_alerts(connection)
 
     status_counts = count_by(incidents, "status")
-    severity_counts = count_by(incidents, "severity")
+    severity_counts = severity_counts_from_incidents(incidents)
     suppression_health = suppression_health_counts()
 
     return render_template(
@@ -178,7 +185,7 @@ def dashboard_data():
         recent_alerts=recent_alerts,
         total_incidents=len(incidents),
         status_counts=count_by(incidents, "status"),
-        severity_counts=count_by(incidents, "severity"),
+        severity_counts=severity_counts_from_incidents(incidents),
         suppression_health=suppression_health_counts(),
     )
 
@@ -584,6 +591,12 @@ def count_by(items, field):
     counts = {}
     for item in items:
         counts[item[field]] = counts.get(item[field], 0) + 1
+    return counts
+
+
+def severity_counts_from_incidents(incidents):
+    counts = {severity: 0 for severity in SEVERITIES}
+    counts.update(count_by(incidents, "severity"))
     return counts
 
 

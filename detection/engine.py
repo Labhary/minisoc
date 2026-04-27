@@ -46,7 +46,9 @@ def reset_state():
     state_names = (
         "attempts",
         "aggregate_scans",
+        "last_alert_attempts",
         "last_alert_time",
+        "last_spray_alert_time",
         "last_alert_ports",
         "probes",
         "protected_hosts",
@@ -56,6 +58,7 @@ def reset_state():
         "logins",
         "commands",
         "transfers",
+        "spray_attempts",
     )
 
     for rule in RULES:

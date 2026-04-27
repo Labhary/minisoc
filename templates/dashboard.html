@@ -200,7 +200,7 @@
               {% for severity in ["CRITICAL","HIGH","MEDIUM","LOW"] %}
               <div class="breakdown-row">
                 <span>{{ severity }}</span>
-                <strong>{{ severity_counts.get(severity,0) }}</strong>
+                <strong data-summary-severity="{{ severity }}">{{ severity_counts.get(severity,0) }}</strong>
               </div>
               {% endfor %}
             </div>
@@ -392,6 +392,10 @@
 
       document.querySelectorAll("[data-metric-status]").forEach(node => {
         node.textContent = data.status_counts[node.dataset.metricStatus] || 0;
+      });
+
+      document.querySelectorAll("[data-summary-severity]").forEach(node => {
+        node.textContent = data.severity_counts[node.dataset.summarySeverity] || 0;
       });
     }
 

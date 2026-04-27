@@ -257,6 +257,7 @@ class BackendHardeningTests(unittest.TestCase):
         cases = {
             "SSH_BRUTE_FORCE": ("Credential Access", "T1110", "Brute Force"),
             "SSH_BRUTE_FORCE_COMPROMISED": ("Credential Access", "T1110", "Brute Force"),
+            "SSH_PASSWORD_SPRAY": ("Credential Access", "T1110.003", "Password Spraying"),
             "PORT_SCAN": ("Reconnaissance", "T1046", "Network Service Discovery"),
             "PRIVILEGE_ESCALATION": (
                 "Privilege Escalation",
@@ -1532,6 +1533,31 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(payload["severity_counts"]["CRITICAL"], 1)
         self.assertEqual(payload["severity_counts"]["HIGH"], 1)
 
+    def test_dashboard_severity_counts_follow_persisted_incident_severity(self):
+        stale_alert = self.alert("SSH_BRUTE_FORCE", "HIGH", ip="203.0.113.12", user="operator")
+        alert_store.save_alert(stale_alert)
+        created = incident.update_incident(
+            self.alert("SSH_BRUTE_FORCE", "MEDIUM", ip="203.0.113.12", user="operator"),
+            [{"time": "10:00:00", "event": "failed_login"}],
+            success=False,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            dashboard_response = client.get("/")
+            data_response = client.get("/dashboard/data")
+
+        html = dashboard_response.get_data(as_text=True)
+        payload = data_response.get_json()
+
+        self.assertEqual(created["severity"], "MEDIUM")
+        self.assertIn('<td class="severity">MEDIUM</td>', html)
+        self.assertIn('data-summary-severity="MEDIUM">1</strong>', html)
+        self.assertIn('data-summary-severity="HIGH">0</strong>', html)
+        self.assertEqual(payload["incidents"][0]["severity"], "MEDIUM")
+        self.assertEqual(payload["severity_counts"]["MEDIUM"], 1)
+        self.assertEqual(payload["severity_counts"]["HIGH"], 0)
+
     def test_dashboard_data_includes_suppression_health_counts(self):
         incident.create_suppression_rule(
             "SUSPICIOUS_LOGIN_NEW_IP",
@@ -1731,6 +1757,106 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(event["port"], 80)
         self.assertEqual(event["protocol"], "TCP")
         self.assertEqual(event["action"], "BLOCK")
+
+    def test_parser_extracts_ubuntu_2404_iso_failed_login_fields(self):
+        event = parse_line(
+            "2026-04-26T18:21:58.498504+01:00 hostname sshd[36819]: "
+            "Failed password for invalid user fakeuser from 192.168.56.102 "
+            "port 44212 ssh2"
+        )
+        closed = parse_line(
+            "2026-04-26T18:21:58.670242+01:00 hostname sshd[36819]: "
+            "Connection closed by invalid user fakeuser 192.168.56.102 "
+            "port 44212 [preauth]"
+        )
+
+        self.assertEqual(event["event_type"], "failed_login")
+        self.assertEqual(event["timestamp"].strftime("%Y-%m-%d %H:%M:%S"), "2026-04-26 18:21:58")
+        self.assertEqual(event["user"], "fakeuser")
+        self.assertEqual(event["ip"], "192.168.56.102")
+        self.assertEqual(event["src_ip"], "192.168.56.102")
+        self.assertEqual(event["src_port"], 44212)
+        self.assertTrue(event["invalid_user"])
+        self.assertIsNone(closed)
+
+    def test_ubuntu_2404_iso_failed_logins_trigger_medium_ssh_brute_force(self):
+        self.reset_runtime_state()
+        alerts = []
+
+        for index in range(5):
+            event = parse_line(
+                f"2026-04-26T18:21:{50 + index:02d}.498504+01:00 hostname sshd[36819]: "
+                "Failed password for invalid user fakeuser from 192.168.56.102 "
+                f"port {44212 + index} ssh2"
+            )
+            alerts.extend(process_event(event))
+
+        brute_force_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "SSH_BRUTE_FORCE"
+        ]
+
+        self.assertEqual(len(brute_force_alerts), 1)
+        self.assertEqual(brute_force_alerts[0]["severity"], "MEDIUM")
+        self.assertEqual(brute_force_alerts[0]["ip"], "192.168.56.102")
+        self.assertEqual(brute_force_alerts[0]["user"], "fakeuser")
+        self.assertEqual(brute_force_alerts[0]["attempts"], 5)
+
+    def test_ssh_brute_force_ten_failures_is_high(self):
+        self.reset_runtime_state()
+        alerts = []
+
+        for index in range(10):
+            event = parse_line(
+                f"2026-04-26T18:22:{index:02d}.498504+01:00 hostname sshd[36819]: "
+                "Failed password for fakeuser from 192.168.56.102 "
+                f"port {44300 + index} ssh2"
+            )
+            alerts.extend(process_event(event))
+
+        brute_force_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "SSH_BRUTE_FORCE"
+        ]
+
+        self.assertEqual([alert["severity"] for alert in brute_force_alerts], ["MEDIUM", "HIGH"])
+        self.assertEqual(brute_force_alerts[-1]["attempts"], 10)
+
+    def test_ssh_password_spray_multiple_usernames_is_critical(self):
+        self.reset_runtime_state()
+        alerts = []
+
+        for index, user in enumerate(("admin", "oracle", "postgres", "backup")):
+            event = parse_line(
+                f"2026-04-26T18:23:{index:02d}.498504+01:00 hostname sshd[36819]: "
+                f"Failed password for {user} from 192.168.56.102 "
+                f"port {44400 + index} ssh2"
+            )
+            alerts.extend(process_event(event))
+
+        spray_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "SSH_PASSWORD_SPRAY"
+        ]
+
+        self.assertEqual(len(spray_alerts), 1)
+        self.assertEqual(spray_alerts[0]["severity"], "CRITICAL")
+        self.assertEqual(spray_alerts[0]["ip"], "192.168.56.102")
+        self.assertEqual(spray_alerts[0]["user"], "multiple")
+        self.assertEqual(spray_alerts[0]["attempts"], 4)
+        self.assertEqual(spray_alerts[0]["usernames"], ["admin", "backup", "oracle", "postgres"])
+
+    def test_privilege_escalation_ignores_harmless_sudo_log_view(self):
+        event = parse_line(
+            "2026-04-26T18:30:00.000000+01:00 hostname sudo: analyst : "
+            "TTY=pts/0 ; PWD=/home/analyst ; USER=root ; "
+            "COMMAND=/usr/bin/tail -n 100 /var/log/auth.log"
+        )
+
+        alerts = process_event(event)
+
+        self.assertEqual(event["event_type"], "privilege_escalation")
+        self.assertNotIn("PRIVILEGE_ESCALATION", [alert["type"] for alert in alerts])
 
     def test_real_ufw_nmap_scan_creates_high_port_scan_incident(self):
         self.reset_runtime_state()
@@ -2049,6 +2175,7 @@ class BackendHardeningTests(unittest.TestCase):
             "REPEATED_SUDO_FAILURES",
             "SSH_BRUTE_FORCE",
             "SSH_BRUTE_FORCE_COMPROMISED",
+            "SSH_PASSWORD_SPRAY",
             "SUSPICIOUS_LOGIN_NEW_IP",
             "UNUSUAL_LOGIN_TIME",
         }
