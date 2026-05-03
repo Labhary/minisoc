@@ -459,7 +459,7 @@ def fetch_incidents(connection):
         """
         SELECT id, legacy_id, ip, user, alert_type, severity, owner, status, attempts,
                start, end, last_update, triage_recommendation, disposition,
-               resolution_reason, timeline, notes, history, evidence, summary
+               resolution_reason, timeline, notes, history, evidence, summary, recommendation
         FROM incidents
         ORDER BY
             CASE WHEN disposition = 'UNTRIAGED' THEN 0 ELSE 1 END,
@@ -479,7 +479,7 @@ def fetch_incident(connection, case_id):
         """
         SELECT id, legacy_id, ip, user, alert_type, severity, owner, status, attempts,
                start, end, last_update, triage_recommendation, disposition,
-               resolution_reason, timeline, notes, history, evidence, summary
+               resolution_reason, timeline, notes, history, evidence, summary, recommendation
         FROM incidents
         WHERE id = ? OR legacy_id = ?
         """,
@@ -523,8 +523,11 @@ def incident_from_row(row):
     incident["history"] = json.loads(incident["history"])
     incident["evidence"] = json.loads(incident.get("evidence") or "{}")
     incident["summary"] = incident.get("summary") or f"{incident['alert_type']} detected for {incident['user']}"
+    incident["recommendation"] = incident.get("recommendation") or incident.get("triage_recommendation") or "NEEDS_REVIEW"
     incident["owner"] = incident.get("owner") or ""
-    incident["triage_recommendation"] = incident.get("triage_recommendation") or "NEEDS_REVIEW"
+    incident["triage_recommendation"] = normalize_triage_recommendation(
+        incident.get("triage_recommendation") or "NEEDS_REVIEW"
+    )
     incident["disposition"] = incident.get("disposition") or "UNTRIAGED"
     incident["resolution_reason"] = incident.get("resolution_reason") or "UNSET"
     incident["mitre"] = mitre_attack(incident["alert_type"])
@@ -536,6 +539,10 @@ def incident_from_row(row):
     incident["age_label"] = age_label(incident["last_update"])
     incident["sla_class"] = sla_class(incident)
     return incident
+
+
+def normalize_triage_recommendation(value):
+    return value if value in {"NEEDS_REVIEW", "LIKELY_TRUE_POSITIVE", "LIKELY_FALSE_POSITIVE"} else "NEEDS_REVIEW"
 
 
 def display_evidence(evidence):

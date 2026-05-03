@@ -248,28 +248,12 @@ class BackendHardeningTests(unittest.TestCase):
     def test_triage_recommendation_logic(self):
         cases = [
             ("ANY_CRITICAL", "CRITICAL", "LIKELY_TRUE_POSITIVE"),
-            (
-                "HOST_COMPROMISE_CRITICAL",
-                "HIGH",
-                "Immediate containment required. Isolate host, revoke credentials, review all recent activity.",
-            ),
+            ("HOST_COMPROMISE_CRITICAL", "HIGH", "LIKELY_TRUE_POSITIVE"),
             ("MULTI_STAGE_INTRUSION", "HIGH", "LIKELY_TRUE_POSITIVE"),
             ("SSH_BRUTE_FORCE_COMPROMISED", "HIGH", "LIKELY_TRUE_POSITIVE"),
-            (
-                "LATERAL_MOVEMENT_SSH",
-                "HIGH",
-                "Investigate source host, verify if SSH activity is authorized, isolate system if suspicious.",
-            ),
-            (
-                "PRIVILEGE_ESCALATION",
-                "HIGH",
-                "Verify if privilege escalation was authorized. Check command and user context.",
-            ),
-            (
-                "PORT_SCAN",
-                "HIGH",
-                "Validate source IP, check for repeated scanning, consider blocking at firewall.",
-            ),
+            ("LATERAL_MOVEMENT_SSH", "HIGH", "NEEDS_REVIEW"),
+            ("PRIVILEGE_ESCALATION", "HIGH", "NEEDS_REVIEW"),
+            ("PORT_SCAN", "HIGH", "NEEDS_REVIEW"),
             ("LOW_SIGNAL", "LOW", "LIKELY_FALSE_POSITIVE"),
             ("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM", "NEEDS_REVIEW"),
         ]
@@ -922,7 +906,7 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertIn("<th>MITRE</th>", html)
         self.assertIn("T1110", html)
         self.assertIn("Brute Force", html)
-        self.assertIn('["Case", "Summary", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"]', html)
+        self.assertIn('["Case", "Summary", "Status", "Severity", "Triage", "Recommendation", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"]', html)
 
         payload = data_response.get_json()
         self.assertEqual(payload["incidents"][0]["mitre"]["tactic"], "Credential Access")
@@ -1562,8 +1546,9 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(payload["incidents"][1]["owner"], "tier1")
         self.assertIn("age_label", payload["incidents"][0])
         self.assertIn("sla_class", payload["incidents"][0])
+        self.assertEqual(payload["incidents"][0]["triage_recommendation"], "LIKELY_TRUE_POSITIVE")
         self.assertEqual(
-            payload["incidents"][0]["triage_recommendation"],
+            payload["incidents"][0]["recommendation"],
             "Immediate containment required. Isolate host, revoke credentials, review all recent activity.",
         )
         self.assertEqual(payload["incidents"][0]["disposition"], "UNTRIAGED")
@@ -1726,7 +1711,7 @@ class BackendHardeningTests(unittest.TestCase):
             1,
         )
         self.assertEqual(
-            html.count('const headers = ["Case", "Summary", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"];'),
+            html.count('const headers = ["Case", "Summary", "Status", "Severity", "Triage", "Recommendation", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"];'),
             1,
         )
 
@@ -2359,7 +2344,8 @@ class BackendHardeningTests(unittest.TestCase):
         dashboard_html = dashboard_response.get_data(as_text=True)
         detail_html = detail_response.get_data(as_text=True)
         self.assertEqual(created["summary"], expected_summary)
-        self.assertEqual(created["triage_recommendation"], expected_recommendation)
+        self.assertEqual(created["triage_recommendation"], "NEEDS_REVIEW")
+        self.assertEqual(created["recommendation"], expected_recommendation)
         self.assertEqual(dashboard_response.status_code, 200)
         self.assertEqual(detail_response.status_code, 200)
         self.assertIn(expected_summary, dashboard_html)

@@ -48,6 +48,7 @@ def init_db(connection):
             history TEXT NOT NULL,
             evidence TEXT NOT NULL DEFAULT '{}',
             summary TEXT NOT NULL DEFAULT '',
+            recommendation TEXT NOT NULL DEFAULT '',
             UNIQUE(ip, user)
         )
         """
@@ -117,6 +118,7 @@ def init_db(connection):
     ensure_resolution_reason_column(connection)
     ensure_evidence_column(connection)
     ensure_summary_column(connection)
+    ensure_recommendation_column(connection)
     ensure_suppression_rule_columns(connection)
     connection.commit()
 
@@ -174,6 +176,15 @@ def ensure_summary_column(connection):
     }
     if "summary" not in columns:
         connection.execute("ALTER TABLE incidents ADD COLUMN summary TEXT NOT NULL DEFAULT ''")
+
+
+def ensure_recommendation_column(connection):
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(incidents)").fetchall()
+    }
+    if "recommendation" not in columns:
+        connection.execute("ALTER TABLE incidents ADD COLUMN recommendation TEXT NOT NULL DEFAULT ''")
 
 
 def ensure_suppression_rule_columns(connection):
@@ -547,6 +558,7 @@ def save_incident(connection, incident):
         "history": json.dumps(incident.get("history", [])),
         "evidence": json.dumps(incident.get("evidence", {})),
         "summary": incident.get("summary", ""),
+        "recommendation": incident.get("recommendation", ""),
     }
 
     existing = connection.execute(
@@ -562,7 +574,7 @@ def save_incident(connection, incident):
             SET legacy_id = ?, alert_type = ?, severity = ?, owner = ?, start = ?, end = ?,
                 attempts = ?, timeline = ?, status = ?, triage_recommendation = ?,
                 disposition = ?, resolution_reason = ?, last_update = ?,
-                notes = ?, history = ?, evidence = ?, summary = ?
+                notes = ?, history = ?, evidence = ?, summary = ?, recommendation = ?
             WHERE case_number = ?
             """,
             (
@@ -583,6 +595,7 @@ def save_incident(connection, incident):
                 payload["history"],
                 payload["evidence"],
                 payload["summary"],
+                payload["recommendation"],
                 existing["case_number"],
             ),
         )
@@ -592,9 +605,9 @@ def save_incident(connection, incident):
             INSERT INTO incidents (
                 legacy_id, ip, user, alert_type, severity, owner, start, end, attempts,
                 timeline, status, triage_recommendation, disposition, resolution_reason,
-                last_update, notes, history, evidence, summary
+                last_update, notes, history, evidence, summary, recommendation
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload["legacy_id"],
@@ -616,6 +629,7 @@ def save_incident(connection, incident):
                 payload["history"],
                 payload["evidence"],
                 payload["summary"],
+                payload["recommendation"],
             ),
         )
         incident["id"] = f"CASE-{cursor.lastrowid:06d}"
@@ -628,6 +642,7 @@ def save_incident(connection, incident):
 
 
 def row_to_incident(row):
+    triage = row["triage_recommendation"] or "NEEDS_REVIEW"
     return {
         "id": row["id"],
         "legacy_id": row["legacy_id"],
@@ -641,7 +656,7 @@ def row_to_incident(row):
         "attempts": row["attempts"],
         "timeline": json.loads(row["timeline"]),
         "status": row["status"],
-        "triage_recommendation": row["triage_recommendation"] or "NEEDS_REVIEW",
+        "triage_recommendation": normalize_triage_recommendation(triage),
         "disposition": row["disposition"] or "UNTRIAGED",
         "resolution_reason": row["resolution_reason"] or "UNSET",
         "last_update": row["last_update"],
@@ -649,7 +664,13 @@ def row_to_incident(row):
         "history": json.loads(row["history"]),
         "evidence": json.loads(row["evidence"] or "{}"),
         "summary": row["summary"] or f"{row['alert_type']} detected for {row['user']}",
+        "recommendation": row["recommendation"] or triage,
     }
+
+
+def normalize_triage_recommendation(value):
+    allowed = {"NEEDS_REVIEW", "LIKELY_TRUE_POSITIVE", "LIKELY_FALSE_POSITIVE"}
+    return value if value in allowed else "NEEDS_REVIEW"
 
 
 def migrate_json_incidents():
@@ -671,6 +692,7 @@ def migrate_json_incidents():
             incident.setdefault("timeline", [])
             incident.setdefault("evidence", {})
             incident.setdefault("summary", "")
+            incident.setdefault("recommendation", "")
             incident.setdefault("owner", "")
             incident.setdefault("triage_recommendation", "NEEDS_REVIEW")
             incident.setdefault("disposition", "UNTRIAGED")

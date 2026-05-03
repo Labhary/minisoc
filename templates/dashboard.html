@@ -152,6 +152,7 @@
                   <th>Status</th>
                   <th>Severity</th>
                   <th>Triage</th>
+                  <th>Recommendation</th>
                   <th>Disposition</th>
                   <th>Owner</th>
                   <th>Alert</th>
@@ -174,6 +175,7 @@
                   <td class="status">{{ incident.status }}</td>
                   <td class="severity">{{ incident.severity }}</td>
                   <td class="triage">{{ incident.triage_recommendation }}</td>
+                  <td>{{ incident.recommendation }}</td>
                   <td class="disposition">{{ incident.disposition }}</td>
                   <td class="owner">{{ incident.owner or "Unassigned" }}</td>
                   <td>{{ incident.alert_type }}</td>
@@ -341,6 +343,7 @@
           ["status", incident.status],
           ["severity", incident.severity],
           ["triage", incident.triage_recommendation],
+          ["", incident.recommendation || incident.triage_recommendation],
           ["disposition", incident.disposition],
           ["owner", incident.owner || "Unassigned"],
           ["", incident.alert_type],
@@ -479,7 +482,7 @@
     }
 
     function visibleCsvRows() {
-      const headers = ["Case", "Summary", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"];
+      const headers = ["Case", "Summary", "Status", "Severity", "Triage", "Recommendation", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"];
       const rows = Array.from(document.querySelectorAll("#incidentTable tbody tr"))
         .filter(row => !row.hidden)
         .map(row => Array.from(row.cells).slice(1).map(cell => cell.innerText.trim()));

@@ -101,7 +101,8 @@ margin-right:8px;
 <div><dt>Severity</dt><dd>{{ incident.severity }}</dd></div>
 <div><dt>Status</dt><dd>{{ incident.status }}</dd></div>
 <div><dt>Owner</dt><dd>{{ incident.owner or "Unassigned" }}</dd></div>
-<div><dt>Recommendation</dt><dd>{{ incident.triage_recommendation }}</dd></div>
+<div><dt>Triage</dt><dd>{{ incident.triage_recommendation }}</dd></div>
+<div><dt>Recommendation</dt><dd>{{ incident.recommendation }}</dd></div>
 <div><dt>Disposition</dt><dd>{{ incident.disposition }}</dd></div>
 <div><dt>Resolution Reason</dt><dd>{{ incident.resolution_reason }}</dd></div>
 <div><dt>MITRE Tactic</dt><dd>{{ incident.mitre.tactic }}</dd></div>

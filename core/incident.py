@@ -7,12 +7,8 @@ VALID_TRIAGE_RECOMMENDATIONS = {
     "LIKELY_TRUE_POSITIVE",
     "NEEDS_REVIEW",
     "LIKELY_FALSE_POSITIVE",
-    "Investigate source host, verify if SSH activity is authorized, isolate system if suspicious.",
-    "Immediate containment required. Isolate host, revoke credentials, review all recent activity.",
-    "Verify if privilege escalation was authorized. Check command and user context.",
-    "Validate source IP, check for repeated scanning, consider blocking at firewall.",
 }
-ACTIONABLE_TRIAGE_RECOMMENDATIONS = {
+ACTIONABLE_RECOMMENDATIONS = {
     "LATERAL_MOVEMENT_SSH": "Investigate source host, verify if SSH activity is authorized, isolate system if suspicious.",
     "HOST_COMPROMISE_CRITICAL": "Immediate containment required. Isolate host, revoke credentials, review all recent activity.",
     "PRIVILEGE_ESCALATION": "Verify if privilege escalation was authorized. Check command and user context.",
@@ -310,9 +306,6 @@ def incident_status(alert, compromise):
 
 def triage_recommendation(incident_or_alert):
     alert_type = incident_or_alert.get("type") or incident_or_alert.get("alert_type")
-    if alert_type in ACTIONABLE_TRIAGE_RECOMMENDATIONS:
-        return ACTIONABLE_TRIAGE_RECOMMENDATIONS[alert_type]
-
     if incident_or_alert.get("severity") == "CRITICAL":
         return "LIKELY_TRUE_POSITIVE"
     if alert_type in TRUE_POSITIVE_ALERT_TYPES:
@@ -386,6 +379,7 @@ def update_incident(alert, timeline, success, compromise):
     now = current_time()
     status = incident_status(alert, compromise)
     summary = build_incident_summary(alert)
+    recommendation = build_incident_recommendation(alert)
 
     # NEW incident
     if key not in incidents:
@@ -403,6 +397,7 @@ def update_incident(alert, timeline, success, compromise):
             "timeline": timeline,
             "evidence": evidence,
             "summary": summary,
+            "recommendation": recommendation,
             "status": status,
             "triage_recommendation": triage_recommendation(alert),
             "disposition": "UNTRIAGED",
@@ -434,6 +429,7 @@ def update_incident(alert, timeline, success, compromise):
         inc["timeline"] = timeline
         inc["evidence"] = evidence
         inc["summary"] = summary
+        inc["recommendation"] = recommendation
         inc["last_update"] = now
 
         if inc["status"] != "RESOLVED":
@@ -467,6 +463,13 @@ def build_incident_summary(alert):
         return f"Port scan detected from {alert['ip']}"
 
     return f"{alert_type} detected for {user}"
+
+
+def build_incident_recommendation(alert):
+    return ACTIONABLE_RECOMMENDATIONS.get(
+        alert["type"],
+        triage_recommendation(alert),
+    )
 
 
 def evidence_from_alert(alert):
