@@ -38,6 +38,17 @@ STATUS_RANK = {
     "INVESTIGATING": 2,
     "RESOLVED": 3,
 }
+ALERT_EVIDENCE_FIELDS = (
+    "command",
+    "remote_target",
+    "tool",
+    "ip",
+    "src_ip",
+    "user",
+    "src_port",
+    "mitre_tactic",
+    "mitre_technique",
+)
 
 incidents = {}
 
@@ -425,8 +436,14 @@ def update_incident(alert, timeline, success, compromise):
 
 
 def evidence_from_alert(alert):
+    evidence = {
+        field: alert[field]
+        for field in ALERT_EVIDENCE_FIELDS
+        if alert.get(field) not in (None, "", [], {})
+    }
+
     if alert["type"] != "PORT_SCAN":
-        return {}
+        return evidence
 
     ports = sorted(set(alert.get("observed_ports") or alert.get("ports") or []))
     destination_ips = sorted(set(alert.get("destination_ips") or []))
@@ -435,7 +452,7 @@ def evidence_from_alert(alert):
         destination_ips.append(dst_ip)
         destination_ips.sort()
 
-    return {
+    evidence.update({
         "src_ip": alert["ip"],
         "dst_ip": dst_ip,
         "destination_ips": destination_ips,
@@ -443,7 +460,8 @@ def evidence_from_alert(alert):
         "observed_ports": ports,
         "scan_start": alert.get("scan_start", alert.get("timestamp", "")),
         "scan_end": alert.get("scan_end", alert.get("timestamp", "")),
-    }
+    })
+    return evidence
 
 
 def merge_evidence(existing, alert):
@@ -453,6 +471,10 @@ def merge_evidence(existing, alert):
 
     existing = existing or {}
     merged = dict(existing)
+    if "observed_ports" not in incoming:
+        merged.update(incoming)
+        return merged
+
     observed_ports = sorted(set(existing.get("observed_ports", [])) | set(incoming["observed_ports"]))
     destination_ips = sorted(
         set(existing.get("destination_ips", [])) | set(incoming.get("destination_ips", []))

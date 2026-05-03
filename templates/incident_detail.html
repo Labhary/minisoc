@@ -115,6 +115,17 @@ margin-right:8px;
 <div><dt>Window</dt><dd>{{ incident.start }} - {{ incident.end }}</dd></div>
 </dl>
 
+{% if incident.display_evidence %}
+<div class="evidence-block">
+<h3>Evidence</h3>
+<dl class="summary-list">
+{% for item in incident.display_evidence %}
+<div><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div>
+{% endfor %}
+</dl>
+</div>
+{% endif %}
+
 {% if incident.alert_type == "PORT_SCAN" and incident.evidence %}
 <div class="evidence-block">
 <h3>Port Scan Evidence</h3>

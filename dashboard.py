@@ -130,6 +130,18 @@ DEFAULT_ANALYST_GUIDANCE = [
     "Document findings and set disposition before resolving or suppressing.",
 ]
 
+INCIDENT_EVIDENCE_FIELDS = (
+    ("command", "Command"),
+    ("remote_target", "Remote Target"),
+    ("tool", "Tool"),
+    ("ip", "IP"),
+    ("src_ip", "Source IP"),
+    ("user", "User"),
+    ("src_port", "Source Port"),
+    ("mitre_tactic", "MITRE Tactic"),
+    ("mitre_technique", "MITRE Technique"),
+)
+
 ANALYST_GUIDANCE = {
     "PORT_SCAN": [
         "Confirm the scanned ports and target host from the timeline.",
@@ -519,9 +531,18 @@ def incident_from_row(row):
     incident["mitre_technique_id"] = incident["mitre"]["technique_id"]
     incident["mitre_technique_name"] = incident["mitre"]["technique_name"]
     incident["analyst_guidance"] = analyst_guidance(incident["alert_type"])
+    incident["display_evidence"] = display_evidence(incident["evidence"])
     incident["age_label"] = age_label(incident["last_update"])
     incident["sla_class"] = sla_class(incident)
     return incident
+
+
+def display_evidence(evidence):
+    return [
+        {"label": label, "value": value}
+        for field, label in INCIDENT_EVIDENCE_FIELDS
+        if (value := evidence.get(field)) not in (None, "", [], {})
+    ]
 
 
 def add_recurrence_context(incidents, connection=None):
