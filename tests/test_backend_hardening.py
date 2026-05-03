@@ -2878,12 +2878,12 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(updated["alert_type"], "LATERAL_MOVEMENT_SSH")
         shell_entries = [
             entry for entry in updated["timeline"]
-            if entry["event"] == "shell_command"
+            if entry["event"] == "ssh deploy@10.0.0.44"
         ]
         self.assertEqual(len(shell_entries), 1)
         self.assertEqual(
             [entry["event"] for entry in updated["timeline"]],
-            ["success_login", "privilege_escalation", "shell_command"],
+            ["success_login", "sudo whoami", "ssh deploy@10.0.0.44"],
         )
 
     def test_refeeding_same_shell_command_does_not_duplicate_timeline(self):
@@ -2899,7 +2899,7 @@ class BackendHardeningTests(unittest.TestCase):
 
         self.assertEqual(
             timeline,
-            [{"time": "18:35:00", "event": "shell_command"}],
+            [{"time": "18:35:00", "event": "ssh deploy@10.0.0.44"}],
         )
         self.assertFalse(success)
         self.assertFalse(compromise)
@@ -2921,7 +2921,7 @@ class BackendHardeningTests(unittest.TestCase):
 
         self.assertEqual(
             timeline,
-            [{"time": "18:36:00", "event": "shell_command"}],
+            [{"time": "18:36:00", "event": "ssh deploy@10.0.0.44"}],
         )
         self.assertFalse(success)
         self.assertFalse(compromise)
@@ -2944,8 +2944,8 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(
             timeline,
             [
-                {"time": "18:37:00", "event": "shell_command"},
-                {"time": "18:37:00", "event": "shell_command"},
+                {"time": "18:37:00", "event": "ssh deploy@10.0.0.44"},
+                {"time": "18:37:00", "event": "ssh backup@10.0.0.45"},
             ],
         )
         self.assertFalse(success)

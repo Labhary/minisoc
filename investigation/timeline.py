@@ -1,5 +1,6 @@
 from collections import defaultdict
 from datetime import datetime, timedelta
+import os
 
 
 # store history per (ip, user)
@@ -56,7 +57,7 @@ def get_timeline(ip, user):
 
         timeline.append({
             "time": timestamp.strftime("%H:%M:%S"),
-            "event": event_type
+            "event": timeline_event_label(e)
         })
 
         if event_type == "failed_login":
@@ -119,3 +120,20 @@ def timeline_event_key(event):
         event.get("ip"),
         event.get("command"),
     )
+
+
+def timeline_event_label(event):
+    event_type = event["event_type"]
+    command = event.get("command", "")
+
+    if event_type == "shell_command" and command:
+        return command
+
+    if event_type == "privilege_escalation" and command:
+        parts = command.split(maxsplit=1)
+        command_name = os.path.basename(parts[0])
+        if len(parts) == 1:
+            return f"sudo {command_name}"
+        return f"sudo {command_name} {parts[1]}"
+
+    return event_type
