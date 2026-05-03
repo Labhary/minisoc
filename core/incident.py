@@ -7,6 +7,16 @@ VALID_TRIAGE_RECOMMENDATIONS = {
     "LIKELY_TRUE_POSITIVE",
     "NEEDS_REVIEW",
     "LIKELY_FALSE_POSITIVE",
+    "Investigate source host, verify if SSH activity is authorized, isolate system if suspicious.",
+    "Immediate containment required. Isolate host, revoke credentials, review all recent activity.",
+    "Verify if privilege escalation was authorized. Check command and user context.",
+    "Validate source IP, check for repeated scanning, consider blocking at firewall.",
+}
+ACTIONABLE_TRIAGE_RECOMMENDATIONS = {
+    "LATERAL_MOVEMENT_SSH": "Investigate source host, verify if SSH activity is authorized, isolate system if suspicious.",
+    "HOST_COMPROMISE_CRITICAL": "Immediate containment required. Isolate host, revoke credentials, review all recent activity.",
+    "PRIVILEGE_ESCALATION": "Verify if privilege escalation was authorized. Check command and user context.",
+    "PORT_SCAN": "Validate source IP, check for repeated scanning, consider blocking at firewall.",
 }
 VALID_DISPOSITIONS = {
     "UNTRIAGED",
@@ -299,11 +309,13 @@ def incident_status(alert, compromise):
 
 
 def triage_recommendation(incident_or_alert):
+    alert_type = incident_or_alert.get("type") or incident_or_alert.get("alert_type")
+    if alert_type in ACTIONABLE_TRIAGE_RECOMMENDATIONS:
+        return ACTIONABLE_TRIAGE_RECOMMENDATIONS[alert_type]
+
     if incident_or_alert.get("severity") == "CRITICAL":
         return "LIKELY_TRUE_POSITIVE"
-    if incident_or_alert.get("alert_type") in TRUE_POSITIVE_ALERT_TYPES:
-        return "LIKELY_TRUE_POSITIVE"
-    if incident_or_alert.get("type") in TRUE_POSITIVE_ALERT_TYPES:
+    if alert_type in TRUE_POSITIVE_ALERT_TYPES:
         return "LIKELY_TRUE_POSITIVE"
     if incident_or_alert.get("severity") == "LOW":
         return "LIKELY_FALSE_POSITIVE"

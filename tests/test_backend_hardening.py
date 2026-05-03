@@ -248,9 +248,28 @@ class BackendHardeningTests(unittest.TestCase):
     def test_triage_recommendation_logic(self):
         cases = [
             ("ANY_CRITICAL", "CRITICAL", "LIKELY_TRUE_POSITIVE"),
-            ("HOST_COMPROMISE_CRITICAL", "HIGH", "LIKELY_TRUE_POSITIVE"),
+            (
+                "HOST_COMPROMISE_CRITICAL",
+                "HIGH",
+                "Immediate containment required. Isolate host, revoke credentials, review all recent activity.",
+            ),
             ("MULTI_STAGE_INTRUSION", "HIGH", "LIKELY_TRUE_POSITIVE"),
             ("SSH_BRUTE_FORCE_COMPROMISED", "HIGH", "LIKELY_TRUE_POSITIVE"),
+            (
+                "LATERAL_MOVEMENT_SSH",
+                "HIGH",
+                "Investigate source host, verify if SSH activity is authorized, isolate system if suspicious.",
+            ),
+            (
+                "PRIVILEGE_ESCALATION",
+                "HIGH",
+                "Verify if privilege escalation was authorized. Check command and user context.",
+            ),
+            (
+                "PORT_SCAN",
+                "HIGH",
+                "Validate source IP, check for repeated scanning, consider blocking at firewall.",
+            ),
             ("LOW_SIGNAL", "LOW", "LIKELY_FALSE_POSITIVE"),
             ("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM", "NEEDS_REVIEW"),
         ]
@@ -903,7 +922,7 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertIn("<th>MITRE</th>", html)
         self.assertIn("T1110", html)
         self.assertIn("Brute Force", html)
-        self.assertIn('["Case", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"]', html)
+        self.assertIn('["Case", "Summary", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"]', html)
 
         payload = data_response.get_json()
         self.assertEqual(payload["incidents"][0]["mitre"]["tactic"], "Credential Access")
@@ -1543,7 +1562,10 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(payload["incidents"][1]["owner"], "tier1")
         self.assertIn("age_label", payload["incidents"][0])
         self.assertIn("sla_class", payload["incidents"][0])
-        self.assertEqual(payload["incidents"][0]["triage_recommendation"], "LIKELY_TRUE_POSITIVE")
+        self.assertEqual(
+            payload["incidents"][0]["triage_recommendation"],
+            "Immediate containment required. Isolate host, revoke credentials, review all recent activity.",
+        )
         self.assertEqual(payload["incidents"][0]["disposition"], "UNTRIAGED")
         self.assertEqual(payload["severity_counts"]["CRITICAL"], 1)
         self.assertEqual(payload["severity_counts"]["HIGH"], 1)
@@ -1704,7 +1726,7 @@ class BackendHardeningTests(unittest.TestCase):
             1,
         )
         self.assertEqual(
-            html.count('const headers = ["Case", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"];'),
+            html.count('const headers = ["Case", "Summary", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"];'),
             1,
         )
 
@@ -2331,13 +2353,19 @@ class BackendHardeningTests(unittest.TestCase):
             detail_response = client.get(f"/incidents/{created['id']}")
 
         expected_summary = "socuser executed SSH to 192.168.56.102"
+        expected_recommendation = (
+            "Investigate source host, verify if SSH activity is authorized, isolate system if suspicious."
+        )
         dashboard_html = dashboard_response.get_data(as_text=True)
         detail_html = detail_response.get_data(as_text=True)
         self.assertEqual(created["summary"], expected_summary)
+        self.assertEqual(created["triage_recommendation"], expected_recommendation)
         self.assertEqual(dashboard_response.status_code, 200)
         self.assertEqual(detail_response.status_code, 200)
         self.assertIn(expected_summary, dashboard_html)
         self.assertIn(expected_summary, detail_html)
+        self.assertIn(expected_recommendation, dashboard_html)
+        self.assertIn(expected_recommendation, detail_html)
 
     def test_live_audit_pair_with_named_auid_emits_lateral_movement(self):
         self.reset_runtime_state()

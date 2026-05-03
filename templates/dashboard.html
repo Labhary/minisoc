@@ -333,6 +333,10 @@
         caseCell.appendChild(link);
         row.appendChild(caseCell);
 
+        const summaryCell = document.createElement("td");
+        summaryCell.textContent = incident.summary || "";
+        row.appendChild(summaryCell);
+
         [
           ["status", incident.status],
           ["severity", incident.severity],
@@ -475,7 +479,7 @@
     }
 
     function visibleCsvRows() {
-      const headers = ["Case", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"];
+      const headers = ["Case", "Summary", "Status", "Severity", "Triage", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"];
       const rows = Array.from(document.querySelectorAll("#incidentTable tbody tr"))
         .filter(row => !row.hidden)
         .map(row => Array.from(row.cells).slice(1).map(cell => cell.innerText.trim()));
