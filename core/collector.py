@@ -2,7 +2,8 @@ import time
 
 LOG_FILE = "/var/log/auth.log"
 UFW_LOG_FILE = "/var/log/ufw.log"
-DEFAULT_LIVE_LOG_FILES = (LOG_FILE, UFW_LOG_FILE)
+AUDIT_LOG_FILE = "/var/log/audit/audit.log"
+DEFAULT_LIVE_LOG_FILES = (LOG_FILE, UFW_LOG_FILE, AUDIT_LOG_FILE)
 
 
 def follow_logs(log_file=None, replay=False):
@@ -17,23 +18,29 @@ def follow_logs(log_file=None, replay=False):
 
     files = {}
 
-    while True:
-        for path in log_files:
-            if path in files:
-                continue
-            try:
-                file = open(path, "r")
-            except FileNotFoundError:
-                continue
-            file.seek(0, 2)
-            files[path] = file
+    try:
+        while True:
+            for path in log_files:
+                if path in files:
+                    continue
+                try:
+                    file = open(path, "r")
+                except FileNotFoundError:
+                    continue
+                file.seek(0, 2)
+                files[path] = file
 
-        for file in list(files.values()):
-            line = file.readline()
-            if line:
-                yield line
+            for file in list(files.values()):
+                while True:
+                    line = file.readline()
+                    if not line:
+                        break
+                    yield line
 
-        time.sleep(0.5)
+            time.sleep(0.5)
+    finally:
+        for file in files.values():
+            file.close()
 
 
 def default_log_files(replay=False):

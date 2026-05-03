@@ -11,19 +11,14 @@ def correlate_alert(alert):
     _trim_history(timestamp)
 
     correlated_alerts = []
+    direct_correlation = _build_direct_correlation(alert)
+    if direct_correlation and not _already_emitted(direct_correlation):
+        correlated_alerts.append(direct_correlation)
+
     for previous in alert_history[:-1]:
         correlated_alert = _build_correlation(previous, alert)
-        if correlated_alert:
-            key = (
-                correlated_alert["type"],
-                correlated_alert["ip"],
-                correlated_alert["user"],
-                correlated_alert["start"],
-                correlated_alert["end"],
-            )
-            if key not in emitted_correlations:
-                emitted_correlations.add(key)
-                correlated_alerts.append(correlated_alert)
+        if correlated_alert and not _already_emitted(correlated_alert):
+            correlated_alerts.append(correlated_alert)
 
     return correlated_alerts
 
@@ -65,6 +60,42 @@ def _build_correlation(first, second):
         )
 
     return None
+
+
+def _build_direct_correlation(alert):
+    if alert["type"] != "PRIVILEGE_ESCALATION":
+        return None
+
+    session = alert.get("ssh_session")
+    if not session:
+        return None
+    if session["user"] != alert["user"]:
+        return None
+    if session["ip"] != alert["ip"]:
+        return None
+
+    session_time = datetime.strptime(session["timestamp"], "%Y-%m-%d %H:%M:%S")
+    alert_time = _parse_alert_time(alert)
+    delta = (alert_time - session_time).total_seconds()
+    if delta < 0 or delta > 30 * 60:
+        return None
+
+    return {
+        "type": "HOST_COMPROMISE_CRITICAL",
+        "severity": "CRITICAL",
+        "ip": alert["ip"],
+        "user": alert["user"],
+        "attempts": alert.get("attempts", 1) + 1,
+        "related_alerts": ["success_login", alert["type"]],
+        "timeline": [
+            {"time": session_time.strftime("%H:%M:%S"), "event": "success_login"},
+            {"time": alert_time.strftime("%H:%M:%S"), "event": alert["type"]},
+        ],
+        "start": session_time.strftime("%H:%M:%S"),
+        "end": alert_time.strftime("%H:%M:%S"),
+        "duration": int(delta),
+        "timestamp": alert_time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
 
 
 def _same_ip_correlation(alert_type, severity, first, second, window_seconds):
@@ -126,3 +157,17 @@ def _trim_history(now):
 
 def _parse_alert_time(alert):
     return datetime.strptime(alert["timestamp"], "%Y-%m-%d %H:%M:%S")
+
+
+def _already_emitted(correlated_alert):
+    key = (
+        correlated_alert["type"],
+        correlated_alert["ip"],
+        correlated_alert["user"],
+        correlated_alert["start"],
+        correlated_alert["end"],
+    )
+    if key in emitted_correlations:
+        return True
+    emitted_correlations.add(key)
+    return False

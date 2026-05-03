@@ -1,14 +1,18 @@
+import os
+import shlex
+
+
 last_alert_time = {}
 
 COOLDOWN_SECONDS = 30
 HARMLESS_LOG_VIEWERS = (
-    "/bin/cat",
-    "/bin/less",
-    "/bin/tail",
-    "/usr/bin/cat",
-    "/usr/bin/less",
-    "/usr/bin/tail",
+    "cat",
+    "less",
+    "tail",
+    "grep",
 )
+HARMLESS_LOG_COMMANDS = ("journalctl",)
+LOG_PATH_PREFIXES = ("/var/log/",)
 
 
 def detect(event):
@@ -19,7 +23,7 @@ def detect(event):
     user = event["user"]
     command = event.get("command", "root auth event")
 
-    if is_harmless_log_view(command):
+    if is_harmless_log_view(command) or is_minisoc_operator_command(command):
         return None
 
     if user in last_alert_time:
@@ -28,10 +32,10 @@ def detect(event):
 
     last_alert_time[user] = timestamp
 
-    return {
+    alert = {
         "type": "PRIVILEGE_ESCALATION",
         "severity": "CRITICAL",
-        "ip": event["ip"],
+        "ip": alert_ip(event),
         "user": user,
         "attempts": 1,
         "command": command,
@@ -41,10 +45,61 @@ def detect(event):
         "duration": 0,
         "timestamp": timestamp.strftime("%Y-%m-%d %H:%M:%S")
     }
+    if event.get("ssh_session"):
+        alert["ssh_session"] = event["ssh_session"]
+    return alert
 
 
 def is_harmless_log_view(command):
-    parts = command.split()
-    if not parts or parts[0] not in HARMLESS_LOG_VIEWERS:
+    try:
+        parts = shlex.split(command)
+    except ValueError:
         return False
-    return any(part.startswith("/var/log/") for part in parts[1:])
+
+    if not parts:
+        return False
+
+    executable = os.path.basename(parts[0])
+    if executable in HARMLESS_LOG_COMMANDS:
+        return True
+
+    if executable not in HARMLESS_LOG_VIEWERS:
+        return False
+
+    return any(
+        argument.startswith(LOG_PATH_PREFIXES)
+        for argument in parts[1:]
+    )
+
+
+def is_minisoc_operator_command(command):
+    try:
+        parts = shlex.split(command)
+    except ValueError:
+        return False
+
+    if len(parts) < 2:
+        return False
+
+    executable = os.path.basename(parts[0])
+    if executable == "chown":
+        return parts[1:] == ["-R", "juan-poker:juan-poker", "data"]
+
+    script = os.path.basename(parts[1])
+    if executable != "python3":
+        return False
+
+    if script == "main.py" and len(parts) == 2:
+        return True
+
+    if script == "cli.py" and "--reset-state" in parts[2:]:
+        return True
+
+    return False
+
+
+def alert_ip(event):
+    src_ip = event.get("src_ip")
+    if src_ip and src_ip != "local":
+        return src_ip
+    return event["ip"]

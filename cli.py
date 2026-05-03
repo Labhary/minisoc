@@ -1,13 +1,14 @@
 import argparse
 
 from core.alert import reset_persistence as reset_alerts
-from core.collector import LOG_FILE, UFW_LOG_FILE
+from core.collector import AUDIT_LOG_FILE, LOG_FILE, UFW_LOG_FILE
 from core.incident import (
     get_incident,
     list_incidents,
     reset_persistence as reset_incidents,
     resolve_incident,
 )
+from core.parser import reset_state as reset_parser
 from detection.engine import reset_state as reset_detectors
 from investigation.correlation import reset_state as reset_correlations
 from investigation.timeline import reset_state as reset_timeline
@@ -20,7 +21,7 @@ def parse_args():
         default=None,
         help=(
             f"Path to a single log file. Defaults to {LOG_FILE} in replay mode "
-            f"and {LOG_FILE} plus {UFW_LOG_FILE} in live mode."
+            f"and {LOG_FILE}, {UFW_LOG_FILE}, plus {AUDIT_LOG_FILE} in live mode."
         ),
     )
     parser.add_argument(
@@ -127,6 +128,7 @@ def print_incident_detail(incident):
 
 
 def reset_all_state():
+    reset_parser()
     reset_detectors()
     reset_correlations()
     reset_timeline()

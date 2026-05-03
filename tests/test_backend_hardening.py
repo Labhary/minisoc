@@ -1,18 +1,21 @@
 import json
 import sqlite3
 import tempfile
+import threading
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 
+from core import collector as collector_module
 from core import alert as alert_store
 from core import incident
-from core.collector import LOG_FILE, UFW_LOG_FILE, default_log_files
-from core.parser import parse_line
+from core.collector import AUDIT_LOG_FILE, LOG_FILE, UFW_LOG_FILE, default_log_files, follow_logs
+from core.parser import parse_line, reset_state as reset_parser_state
 from dashboard import app as dashboard_app
 from dashboard import analyst_guidance
 from dashboard import mitre_attack
 from dashboard import related_case_relation
-from detection.engine import process_event, reset_state as reset_detectors
+from detection.engine import RULES, process_event, reset_state as reset_detectors
 from investigation import correlation
 from investigation.timeline import add_event, get_timeline, reset_state as reset_timeline
 from main import timeline_from_alert
@@ -33,6 +36,7 @@ class BackendHardeningTests(unittest.TestCase):
 
     def reset_runtime_state(self):
         reset_detectors()
+        reset_parser_state()
         reset_timeline()
         correlation.reset_state()
 
@@ -47,7 +51,10 @@ class BackendHardeningTests(unittest.TestCase):
 
     def test_live_mode_defaults_to_auth_and_ufw_logs(self):
         self.assertEqual(default_log_files(replay=True), (LOG_FILE,))
-        self.assertEqual(default_log_files(replay=False), (LOG_FILE, UFW_LOG_FILE))
+        self.assertEqual(
+            default_log_files(replay=False),
+            (LOG_FILE, UFW_LOG_FILE, AUDIT_LOG_FILE),
+        )
 
     def test_severity_ranking(self):
         self.assertEqual(incident.highest_severity("LOW", "CRITICAL"), "CRITICAL")
@@ -271,6 +278,14 @@ class BackendHardeningTests(unittest.TestCase):
                 "T1548",
                 "Abuse Elevation Control Mechanism",
             ),
+            "LATERAL_MOVEMENT_SSH": ("Lateral Movement", "T1021.004", "SSH"),
+            "PERSISTENCE_AUTHORIZED_KEYS": (
+                "Persistence",
+                "T1098.004",
+                "SSH Authorized Keys",
+            ),
+            "PERSISTENCE_CRON": ("Persistence", "T1053.003", "Cron"),
+            "PERSISTENCE_ADMIN_USER": ("Persistence", "T1136.001", "Local Account"),
             "SUSPICIOUS_OUTBOUND_CALLBACK": (
                 "Command and Control",
                 "T1095",
@@ -1779,6 +1794,1160 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertTrue(event["invalid_user"])
         self.assertIsNone(closed)
 
+    def test_parser_extracts_ubuntu_2404_iso_success_and_sudo_fields(self):
+        success = parse_line(
+            "2026-04-26T18:22:08.498504+01:00 hostname sshd[36819]: "
+            "Accepted password for socuser from 192.168.56.102 "
+            "port 44220 ssh2"
+        )
+        sudo = parse_line(
+            "2026-04-26T18:22:20.498504+01:00 hostname sudo:  socuser : "
+            "TTY=pts/1 ; PWD=/home/socuser ; USER=root ; COMMAND=/usr/bin/whoami"
+        )
+
+        self.assertEqual(success["event_type"], "success_login")
+        self.assertEqual(success["timestamp"].strftime("%Y-%m-%d %H:%M:%S"), "2026-04-26 18:22:08")
+        self.assertEqual(success["user"], "socuser")
+        self.assertEqual(success["ip"], "192.168.56.102")
+        self.assertEqual(success["src_ip"], "192.168.56.102")
+        self.assertEqual(success["src_port"], 44220)
+
+        live_success = parse_line(
+            "2026-04-26T18:22:08.498504+01:00 192.168.56.101 sshd[36819]: "
+            "Accepted password for socuser from 192.168.56.102 "
+            "port 49780 ssh2"
+        )
+        self.assertEqual(live_success["event_type"], "success_login")
+        self.assertEqual(live_success["user"], "socuser")
+        self.assertEqual(live_success["ip"], "192.168.56.102")
+        self.assertEqual(live_success["src_ip"], "192.168.56.102")
+        self.assertEqual(live_success["src_port"], 49780)
+
+        publickey_success = parse_line(
+            "2026-04-26T18:22:09.498504+01:00 192.168.56.101 sshd[36819]: "
+            "Accepted publickey for socuser from 192.168.56.102 "
+            "port 49781 ssh2: RSA SHA256:abc"
+        )
+        keyboard_success = parse_line(
+            "2026-04-26T18:22:10.498504+01:00 192.168.56.101 sshd[36819]: "
+            "Accepted keyboard-interactive/pam for socuser from 192.168.56.102 "
+            "port 49782 ssh2"
+        )
+
+        self.assertEqual(publickey_success["event_type"], "success_login")
+        self.assertEqual(publickey_success["user"], "socuser")
+        self.assertEqual(publickey_success["ip"], "192.168.56.102")
+        self.assertEqual(publickey_success["src_ip"], "192.168.56.102")
+        self.assertEqual(publickey_success["src_port"], 49781)
+        self.assertEqual(keyboard_success["event_type"], "success_login")
+        self.assertEqual(keyboard_success["user"], "socuser")
+        self.assertEqual(keyboard_success["ip"], "192.168.56.102")
+        self.assertEqual(keyboard_success["src_ip"], "192.168.56.102")
+        self.assertEqual(keyboard_success["src_port"], 49782)
+
+        self.assertEqual(sudo["event_type"], "privilege_escalation")
+        self.assertEqual(sudo["timestamp"].strftime("%Y-%m-%d %H:%M:%S"), "2026-04-26 18:22:20")
+        self.assertEqual(sudo["user"], "socuser")
+        self.assertEqual(sudo["src_ip"], "local")
+        self.assertIsNone(sudo["src_port"])
+        self.assertEqual(sudo["command"], "/usr/bin/whoami")
+
+    def test_ubuntu_2404_ssh_success_then_sudo_creates_host_compromise(self):
+        self.reset_runtime_state()
+        log_lines = [
+            (
+                f"2026-04-26T18:21:{50 + index:02d}.498504+01:00 hostname sshd[36819]: "
+                "Failed password for socuser from 192.168.56.102 "
+                f"port {44212 + index} ssh2"
+            )
+            for index in range(5)
+        ]
+        log_lines.extend(
+            [
+                "2026-04-26T18:22:00.498504+01:00 hostname sshd[36819]: "
+                "Accepted password for socuser from 192.168.56.102 port 44220 ssh2",
+                "2026-04-26T18:22:20.498504+01:00 hostname sudo:  socuser : "
+                "TTY=pts/1 ; PWD=/home/socuser ; USER=root ; COMMAND=/usr/bin/whoami",
+            ]
+        )
+        emitted_alerts = []
+
+        for line in log_lines:
+            event = parse_line(line)
+            self.assertIsNotNone(event)
+
+            add_event(event)
+            for alert in process_event(event):
+                for incident_alert in [alert] + correlation.correlate_alert(alert):
+                    timeline, success, compromise = get_timeline(
+                        incident_alert["ip"],
+                        incident_alert["user"],
+                    )
+                    if "related_alerts" in incident_alert:
+                        timeline = incident_alert["timeline"]
+                    elif not timeline:
+                        timeline = timeline_from_alert(incident_alert)
+
+                    emitted_alerts.append(incident_alert)
+                    incident.update_incident(
+                        incident_alert,
+                        timeline,
+                        success,
+                        compromise,
+                    )
+
+        alerts_by_type = {alert["type"]: alert for alert in emitted_alerts}
+        final_incident = incident.get_incident("192.168.56.102|socuser")
+
+        self.assertIn("SSH_BRUTE_FORCE", alerts_by_type)
+        self.assertIn("SSH_BRUTE_FORCE_COMPROMISED", alerts_by_type)
+        self.assertIn("PRIVILEGE_ESCALATION", alerts_by_type)
+        self.assertIn("HOST_COMPROMISE_CRITICAL", alerts_by_type)
+        self.assertEqual(alerts_by_type["PRIVILEGE_ESCALATION"]["ip"], "192.168.56.102")
+        self.assertEqual(alerts_by_type["PRIVILEGE_ESCALATION"]["user"], "socuser")
+        self.assertEqual(alerts_by_type["PRIVILEGE_ESCALATION"]["command"], "/usr/bin/whoami")
+        self.assertEqual(alerts_by_type["HOST_COMPROMISE_CRITICAL"]["ip"], "192.168.56.102")
+        self.assertEqual(alerts_by_type["HOST_COMPROMISE_CRITICAL"]["user"], "socuser")
+        self.assertEqual(final_incident["alert_type"], "HOST_COMPROMISE_CRITICAL")
+        self.assertEqual(final_incident["severity"], "CRITICAL")
+
+    def test_live_sudo_host_ip_enriches_to_attacker_before_compromise_correlation(self):
+        self.reset_runtime_state()
+        emitted_alerts = []
+
+        for index in range(5):
+            event = parse_line(
+                f"2026-04-26T18:21:{50 + index:02d}.498504+01:00 hostname sshd[36819]: "
+                "Failed password for socuser from 192.168.56.102 "
+                f"port {44212 + index} ssh2"
+            )
+            add_event(event)
+            for alert in process_event(event):
+                emitted_alerts.extend([alert] + correlation.correlate_alert(alert))
+
+        success = parse_line(
+            "2026-04-26T18:22:00.498504+01:00 hostname sshd[36819]: "
+            "Accepted password for socuser from 192.168.56.102 port 44220 ssh2"
+        )
+        add_event(success)
+        for alert in process_event(success):
+            for incident_alert in [alert] + correlation.correlate_alert(alert):
+                timeline, success_detected, compromise = get_timeline(
+                    incident_alert["ip"],
+                    incident_alert["user"],
+                )
+                if not timeline:
+                    timeline = timeline_from_alert(incident_alert)
+                incident.update_incident(
+                    incident_alert,
+                    timeline,
+                    success_detected,
+                    compromise,
+                )
+                emitted_alerts.append(incident_alert)
+
+        sudo = parse_line(
+            "2026-04-26T18:22:20.498504+01:00 hostname sudo:  socuser : "
+            "TTY=pts/1 ; PWD=/home/socuser ; USER=root ; COMMAND=/usr/bin/whoami"
+        )
+        sudo["ip"] = "192.168.56.101"
+        sudo["src_ip"] = "192.168.56.101"
+
+        add_event(sudo)
+        self.assertEqual(sudo["ip"], "192.168.56.102")
+        self.assertEqual(sudo["src_ip"], "192.168.56.102")
+
+        for alert in process_event(sudo):
+            for incident_alert in [alert] + correlation.correlate_alert(alert):
+                timeline, success_detected, compromise = get_timeline(
+                    incident_alert["ip"],
+                    incident_alert["user"],
+                )
+                if "related_alerts" in incident_alert:
+                    timeline = incident_alert["timeline"]
+                elif not timeline:
+                    timeline = timeline_from_alert(incident_alert)
+                incident.update_incident(
+                    incident_alert,
+                    timeline,
+                    success_detected,
+                    compromise,
+                )
+                emitted_alerts.append(incident_alert)
+
+        alerts_by_type = {alert["type"]: alert for alert in emitted_alerts}
+        final_incident = incident.get_incident("192.168.56.102|socuser")
+        host_incidents = [
+            case for case in incident.list_incidents()
+            if case["ip"] == "192.168.56.101" and case["user"] == "socuser"
+        ]
+
+        self.assertEqual(alerts_by_type["PRIVILEGE_ESCALATION"]["ip"], "192.168.56.102")
+        self.assertEqual(alerts_by_type["HOST_COMPROMISE_CRITICAL"]["ip"], "192.168.56.102")
+        self.assertEqual(alerts_by_type["HOST_COMPROMISE_CRITICAL"]["user"], "socuser")
+        self.assertEqual(final_incident["alert_type"], "HOST_COMPROMISE_CRITICAL")
+        self.assertEqual(final_incident["ip"], "192.168.56.102")
+        self.assertEqual(final_incident["user"], "socuser")
+        self.assertEqual(host_incidents, [])
+
+    def test_success_login_then_privilege_escalation_promotes_to_host_compromise(self):
+        self.reset_runtime_state()
+        emitted_alerts = []
+        log_lines = [
+            "2026-04-26T18:22:00.498504+01:00 192.168.56.101 sshd[36819]: "
+            "Accepted password for socuser from 192.168.56.102 port 49780 ssh2",
+            "2026-04-26T18:22:20.498504+01:00 192.168.56.101 sudo:  socuser : "
+            "TTY=pts/1 ; PWD=/home/socuser ; USER=root ; COMMAND=/usr/bin/whoami",
+        ]
+
+        for line in log_lines:
+            event = parse_line(line)
+            self.assertIsNotNone(event)
+
+            add_event(event)
+            for alert in process_event(event):
+                for incident_alert in [alert] + correlation.correlate_alert(alert):
+                    timeline, success, compromise = get_timeline(
+                        incident_alert["ip"],
+                        incident_alert["user"],
+                    )
+                    if "related_alerts" in incident_alert:
+                        timeline = incident_alert["timeline"]
+                    elif not timeline:
+                        timeline = timeline_from_alert(incident_alert)
+
+                    emitted_alerts.append(incident_alert)
+                    incident.update_incident(
+                        incident_alert,
+                        timeline,
+                        success,
+                        compromise,
+                    )
+
+        alerts_by_type = {alert["type"]: alert for alert in emitted_alerts}
+        incidents = incident.list_incidents()
+
+        self.assertIn("PRIVILEGE_ESCALATION", alerts_by_type)
+        self.assertIn("HOST_COMPROMISE_CRITICAL", alerts_by_type)
+        self.assertEqual(alerts_by_type["PRIVILEGE_ESCALATION"]["ip"], "192.168.56.102")
+        self.assertEqual(alerts_by_type["HOST_COMPROMISE_CRITICAL"]["ip"], "192.168.56.102")
+        self.assertEqual(alerts_by_type["HOST_COMPROMISE_CRITICAL"]["user"], "socuser")
+        self.assertEqual(
+            alerts_by_type["HOST_COMPROMISE_CRITICAL"]["timeline"],
+            [
+                {"time": "18:22:00", "event": "success_login"},
+                {"time": "18:22:20", "event": "PRIVILEGE_ESCALATION"},
+            ],
+        )
+        self.assertEqual(len(incidents), 1)
+        self.assertEqual(incidents[0]["alert_type"], "HOST_COMPROMISE_CRITICAL")
+        self.assertEqual(incidents[0]["ip"], "192.168.56.102")
+        self.assertEqual(incidents[0]["user"], "socuser")
+
+    def test_authorized_keys_persistence_after_compromise_is_critical(self):
+        self.reset_runtime_state()
+        for line in (
+            "2026-04-26T18:22:00.498504+01:00 host sshd[36819]: "
+            "Accepted password for socuser from 192.168.56.102 port 49780 ssh2",
+            "2026-04-26T18:22:20.498504+01:00 host sudo:  socuser : "
+            "TTY=pts/1 ; PWD=/home/socuser ; USER=root ; COMMAND=/usr/bin/whoami",
+        ):
+            event = parse_line(line)
+            add_event(event)
+            process_event(event)
+
+        persistence_event = parse_line(
+            "2026-04-26T18:22:30.498504+01:00 host bash[4001]: "
+            "socuser: COMMAND=echo ssh-rsa AAAAB3Nza attacker >> ~/.ssh/authorized_keys"
+        )
+        add_event(persistence_event)
+        alerts = process_event(persistence_event)
+
+        persistence_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "PERSISTENCE_AUTHORIZED_KEYS"
+        ]
+        self.assertEqual(len(persistence_alerts), 1)
+        self.assertEqual(persistence_alerts[0]["severity"], "CRITICAL")
+        self.assertEqual(persistence_alerts[0]["ip"], "192.168.56.102")
+        self.assertEqual(persistence_alerts[0]["user"], "socuser")
+        self.assertEqual(persistence_alerts[0]["timeline"], ["18:22:30"])
+        self.assertIn("authorized_keys", persistence_alerts[0]["command"])
+
+    def test_cron_persistence_standalone_is_high(self):
+        self.reset_runtime_state()
+        event = parse_line(
+            "2026-04-26T18:24:00.498504+01:00 host bash[4002]: "
+            "analyst: COMMAND=crontab -e"
+        )
+        alerts = process_event(event)
+
+        persistence_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "PERSISTENCE_CRON"
+        ]
+        self.assertEqual(len(persistence_alerts), 1)
+        self.assertEqual(persistence_alerts[0]["severity"], "HIGH")
+        self.assertEqual(persistence_alerts[0]["ip"], "local")
+        self.assertEqual(persistence_alerts[0]["user"], "analyst")
+
+    def test_persistence_rule_registered_once_and_emits_single_alert(self):
+        self.reset_runtime_state()
+        persistence_rules = [
+            rule for rule in RULES
+            if getattr(rule, "__name__", "").endswith(".persistence")
+        ]
+        event = parse_line(
+            "2026-04-26T18:24:00.498504+01:00 host bash[4002]: "
+            "analyst: COMMAND=crontab -e"
+        )
+        alerts = process_event(event)
+        persistence_alerts = [
+            alert for alert in alerts
+            if alert["type"].startswith("PERSISTENCE_")
+        ]
+
+        self.assertEqual(len(persistence_rules), 1)
+        self.assertEqual(len(persistence_alerts), 1)
+        self.assertEqual(persistence_alerts[0]["type"], "PERSISTENCE_CRON")
+
+    def test_sudo_admin_user_creation_persistence_is_high(self):
+        self.reset_runtime_state()
+        event = parse_line(
+            "2026-04-26T18:25:00.498504+01:00 host sudo:  analyst : "
+            "TTY=pts/1 ; PWD=/home/analyst ; USER=root ; "
+            "COMMAND=/usr/sbin/useradd -m -G sudo backupadmin"
+        )
+        alerts = process_event(event)
+
+        persistence_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "PERSISTENCE_ADMIN_USER"
+        ]
+        self.assertEqual(len(persistence_alerts), 1)
+        self.assertEqual(persistence_alerts[0]["severity"], "HIGH")
+        self.assertEqual(persistence_alerts[0]["ip"], "local")
+        self.assertEqual(persistence_alerts[0]["user"], "analyst")
+        self.assertIn("useradd", persistence_alerts[0]["command"])
+
+    def test_standalone_ssh_command_emits_lateral_movement_high(self):
+        self.reset_runtime_state()
+        event = parse_line(
+            "2026-04-26T18:26:00.498504+01:00 host bash[4003]: "
+            "analyst: COMMAND=ssh backup@10.0.0.22"
+        )
+        alerts = process_event(event)
+
+        lateral_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "LATERAL_MOVEMENT_SSH"
+        ]
+        self.assertEqual(len(lateral_alerts), 1)
+        self.assertEqual(lateral_alerts[0]["severity"], "HIGH")
+        self.assertEqual(lateral_alerts[0]["ip"], "local")
+        self.assertEqual(lateral_alerts[0]["user"], "analyst")
+        self.assertEqual(lateral_alerts[0]["command"], "ssh backup@10.0.0.22")
+        self.assertEqual(lateral_alerts[0]["remote_target"], "backup@10.0.0.22")
+
+    def test_scp_and_rsync_commands_emit_lateral_movement_high(self):
+        self.reset_runtime_state()
+        commands = (
+            "scp /tmp/archive.tar.gz backup@10.0.0.22:/drop/",
+            "rsync -az /var/log/ backup@10.0.0.23:/drop/logs/",
+        )
+
+        for command in commands:
+            with self.subTest(command=command):
+                event = parse_line(
+                    "2026-04-26T18:26:00.498504+01:00 host bash[4004]: "
+                    f"analyst: COMMAND={command}"
+                )
+                alerts = process_event(event)
+                lateral_alerts = [
+                    alert for alert in alerts
+                    if alert["type"] == "LATERAL_MOVEMENT_SSH"
+                ]
+
+                self.assertEqual(len(lateral_alerts), 1)
+                self.assertEqual(lateral_alerts[0]["severity"], "HIGH")
+                self.assertEqual(lateral_alerts[0]["command"], command)
+
+    def test_outbound_ssh_after_compromise_emits_lateral_movement_critical(self):
+        self.reset_runtime_state()
+        for line in (
+            "2026-04-26T18:22:00.498504+01:00 host sshd[36819]: "
+            "Accepted password for socuser from 192.168.56.102 port 49780 ssh2",
+            "2026-04-26T18:22:20.498504+01:00 host sudo:  socuser : "
+            "TTY=pts/1 ; PWD=/home/socuser ; USER=root ; COMMAND=/usr/bin/whoami",
+        ):
+            event = parse_line(line)
+            add_event(event)
+            process_event(event)
+
+        lateral_event = parse_line(
+            "2026-04-26T18:22:30.498504+01:00 host bash[4005]: "
+            "socuser: COMMAND=ssh deploy@10.0.0.44"
+        )
+        add_event(lateral_event)
+        alerts = process_event(lateral_event)
+
+        lateral_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "LATERAL_MOVEMENT_SSH"
+        ]
+        self.assertEqual(len(lateral_alerts), 1)
+        self.assertEqual(lateral_alerts[0]["severity"], "CRITICAL")
+        self.assertEqual(lateral_alerts[0]["ip"], "192.168.56.102")
+        self.assertEqual(lateral_alerts[0]["user"], "socuser")
+        self.assertEqual(lateral_alerts[0]["command"], "ssh deploy@10.0.0.44")
+
+    def test_auditd_execve_parses_live_shell_command(self):
+        self.reset_runtime_state()
+        audit_ts = datetime(2026, 4, 26, 18, 22, 30).timestamp()
+
+        self.assertIsNone(parse_line(
+            f"type=SYSCALL msg=audit({audit_ts:.3f}:420): "
+            "arch=c000003e syscall=59 success=yes tty=pts/4 uid=1001 acct=\"socuser\""
+        ))
+        event = parse_line(
+            f"type=EXECVE msg=audit({audit_ts:.3f}:420): "
+            "argc=2 a0=\"ssh\" a1=\"fake@192.168.56.102\""
+        )
+
+        self.assertEqual(event["event_type"], "shell_command")
+        self.assertEqual(event["timestamp"].strftime("%Y-%m-%d %H:%M:%S"), "2026-04-26 18:22:30")
+        self.assertEqual(event["user"], "socuser")
+        self.assertEqual(event["ip"], "local")
+        self.assertEqual(event["src_ip"], "local")
+        self.assertIsNone(event["src_port"])
+        self.assertEqual(event["command"], "ssh fake@192.168.56.102")
+
+    def test_auditd_execve_before_syscall_still_parses_shell_command(self):
+        self.reset_runtime_state()
+        audit_ts = datetime(2026, 4, 26, 18, 22, 31).timestamp()
+
+        self.assertIsNone(parse_line(
+            f"type=EXECVE msg=audit({audit_ts:.3f}:421): "
+            "argc=4 a0=\"rsync\" a1=\"-az\" a2=\"/tmp/\" "
+            "a3=\"backup@192.168.56.103:/drop/\""
+        ))
+        event = parse_line(
+            f"type=SYSCALL msg=audit({audit_ts:.3f}:421): "
+            "arch=c000003e syscall=59 success=yes tty=pts/4 uid=1001 acct=\"socuser\""
+        )
+
+        self.assertEqual(event["event_type"], "shell_command")
+        self.assertEqual(event["user"], "socuser")
+        self.assertEqual(event["command"], "rsync -az /tmp/ backup@192.168.56.103:/drop/")
+
+    def test_auditd_non_interactive_recon_does_not_return_shell_command(self):
+        self.reset_runtime_state()
+
+        for index, command in enumerate(("uname", "id")):
+            audit_ts = datetime(2026, 4, 26, 18, 22, 32 + index).timestamp()
+            record_id = 430 + index
+            syscall = (
+                f"type=SYSCALL msg=audit({audit_ts:.3f}:{record_id}): "
+                "arch=c000003e syscall=59 success=yes tty=(none) uid=1001 acct=\"socuser\""
+            )
+            execve = (
+                f"type=EXECVE msg=audit({audit_ts:.3f}:{record_id}): "
+                f"argc=1 a0=\"{command}\""
+            )
+
+            self.assertIsNone(parse_line(syscall))
+            self.assertIsNone(parse_line(execve))
+
+    def test_live_auditd_ssh_after_compromise_emits_lateral_movement_critical(self):
+        self.reset_runtime_state()
+        for line in (
+            "2026-04-26T18:22:00.498504+01:00 host sshd[36819]: "
+            "Accepted password for socuser from 192.168.56.102 port 49780 ssh2",
+            "2026-04-26T18:22:20.498504+01:00 host sudo:  socuser : "
+            "TTY=pts/1 ; PWD=/home/socuser ; USER=root ; COMMAND=/usr/bin/whoami",
+        ):
+            event = parse_line(line)
+            add_event(event)
+            process_event(event)
+
+        audit_ts = datetime(2026, 4, 26, 18, 22, 30).timestamp()
+        audit_lines = (
+            f"type=SYSCALL msg=audit({audit_ts:.3f}:422): "
+            "arch=c000003e syscall=59 success=yes tty=pts/4 uid=1001 acct=\"socuser\"",
+            f"type=EXECVE msg=audit({audit_ts:.3f}:422): "
+            "argc=2 a0=\"ssh\" a1=\"fake@192.168.56.102\"",
+        )
+
+        alerts = []
+        lateral_event = None
+        for line in audit_lines:
+            event = parse_line(line)
+            if not event:
+                continue
+            lateral_event = event
+            add_event(event)
+            alerts.extend(process_event(event))
+
+        lateral_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "LATERAL_MOVEMENT_SSH"
+        ]
+
+        self.assertEqual(lateral_event["event_type"], "shell_command")
+        self.assertEqual(lateral_event["ip"], "192.168.56.102")
+        self.assertEqual(lateral_event["src_ip"], "192.168.56.102")
+        self.assertEqual(lateral_event["src_port"], 49780)
+        self.assertEqual(len(lateral_alerts), 1)
+        self.assertEqual(lateral_alerts[0]["severity"], "CRITICAL")
+        self.assertEqual(lateral_alerts[0]["ip"], "192.168.56.102")
+        self.assertEqual(lateral_alerts[0]["user"], "socuser")
+        self.assertEqual(lateral_alerts[0]["command"], "ssh fake@192.168.56.102")
+
+    def test_live_audit_pair_with_named_auid_emits_lateral_movement(self):
+        self.reset_runtime_state()
+        for line in (
+            "2026-04-26T18:22:00.498504+01:00 host sshd[36819]: "
+            "Accepted password for socuser from 192.168.56.102 port 49780 ssh2",
+            "2026-04-26T18:22:20.498504+01:00 host sudo:  socuser : "
+            "TTY=pts/1 ; PWD=/home/socuser ; USER=root ; COMMAND=/usr/bin/whoami",
+        ):
+            event = parse_line(line)
+            add_event(event)
+            process_event(event)
+
+        audit_ts = datetime(2026, 4, 26, 18, 22, 30).timestamp()
+        syscall = (
+            f"type=SYSCALL msg=audit({audit_ts:.3f}:1965): "
+            "arch=c000003e syscall=59 success=yes tty=pts/4 exit=0 a0=55b7 a1=55b8 "
+            "auid=1001 uid=1001 gid=1001 euid=1001 suid=1001 fsuid=1001 "
+            "comm=\"ssh\" exe=\"/usr/bin/ssh\" key=\"execve\" "
+            "AUID=\"socuser\" UID=\"socuser\""
+        )
+        execve = (
+            f"type=EXECVE msg=audit({audit_ts:.3f}:1965): "
+            "argc=2 a0=\"ssh\" a1=\"fake@192.168.56.102\""
+        )
+
+        self.assertIsNone(parse_line(syscall))
+        lateral_event = parse_line(execve)
+        add_event(lateral_event)
+        alerts = process_event(lateral_event)
+
+        lateral_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "LATERAL_MOVEMENT_SSH"
+        ]
+
+        self.assertEqual(lateral_event["event_type"], "shell_command")
+        self.assertEqual(lateral_event["user"], "socuser")
+        self.assertEqual(lateral_event["command"], "ssh fake@192.168.56.102")
+        self.assertEqual(lateral_event["ip"], "192.168.56.102")
+        self.assertEqual(lateral_event["src_ip"], "192.168.56.102")
+        self.assertEqual(len(lateral_alerts), 1)
+        self.assertEqual(lateral_alerts[0]["type"], "LATERAL_MOVEMENT_SSH")
+        self.assertEqual(lateral_alerts[0]["severity"], "CRITICAL")
+
+    def test_exact_live_audit_pair_syscall_then_execve_returns_shell_command(self):
+        self.reset_runtime_state()
+        syscall = (
+            "type=SYSCALL msg=audit(1777592459.506:32755): arch=c000003e "
+            "syscall=59 success=yes tty=pts/4 exit=0 a0=55b7 a1=55b8 "
+            "auid=1001 uid=1001 gid=1001 euid=1001 suid=1001 fsuid=1001 "
+            "comm=\"ssh\" exe=\"/usr/bin/ssh\" key=\"execve\" "
+            "AUID=\"socuser\" UID=\"socuser\""
+        )
+        execve = (
+            "type=EXECVE msg=audit(1777592459.506:32755): "
+            "argc=2 a0=\"ssh\" a1=\"fake@192.168.56.102\""
+        )
+        cwd = "type=CWD msg=audit(1777592459.506:32755): cwd=\"/home/socuser\""
+
+        self.assertIsNone(parse_line(syscall))
+        event = parse_line(execve)
+
+        self.assertIsNotNone(event)
+        self.assertEqual(event["event_type"], "shell_command")
+        self.assertEqual(event["user"], "socuser")
+        self.assertEqual(event["command"], "ssh fake@192.168.56.102")
+        self.assertEqual(event["ip"], "local")
+        self.assertEqual(event["src_ip"], "local")
+        self.assertEqual(event["audit_id"], "32755")
+        self.assertIsNone(parse_line(cwd))
+        self.assertIsNone(parse_line(execve))
+
+    def test_multiple_execve_records_same_audit_id_emit_one_shell_command(self):
+        self.reset_runtime_state()
+        syscall = (
+            "type=SYSCALL msg=audit(1777592460.506:32756): arch=c000003e "
+            "syscall=59 success=yes tty=pts/4 uid=1001 acct=\"socuser\""
+        )
+        execve = (
+            "type=EXECVE msg=audit(1777592460.506:32756): "
+            "argc=2 a0=\"ssh\" a1=\"fake@192.168.56.102\""
+        )
+        duplicate_execve = (
+            "type=EXECVE msg=audit(1777592460.506:32756): "
+            "argc=2 a0=\"ssh\" a1=\"fake@192.168.56.102\""
+        )
+
+        self.assertIsNone(parse_line(syscall))
+        events = [
+            event for event in (
+                parse_line(execve),
+                parse_line(duplicate_execve),
+                parse_line(duplicate_execve),
+            )
+            if event
+        ]
+
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["event_type"], "shell_command")
+        self.assertEqual(events[0]["audit_id"], "32756")
+        self.assertEqual(events[0]["command"], "ssh fake@192.168.56.102")
+
+    def test_exact_live_audit_pair_after_compromise_emits_one_lateral_alert(self):
+        self.reset_runtime_state()
+        audit_time = datetime.fromtimestamp(1777592459.506)
+        success_time = audit_time - timedelta(seconds=30)
+        sudo_time = audit_time - timedelta(seconds=10)
+
+        for line in (
+            f"{success_time.strftime('%Y-%m-%dT%H:%M:%S')}.000000+01:00 host sshd[36819]: "
+            "Accepted password for socuser from 192.168.56.102 port 49780 ssh2",
+            f"{sudo_time.strftime('%Y-%m-%dT%H:%M:%S')}.000000+01:00 host sudo:  socuser : "
+            "TTY=pts/1 ; PWD=/home/socuser ; USER=root ; COMMAND=/usr/bin/whoami",
+        ):
+            event = parse_line(line)
+            add_event(event)
+            process_event(event)
+
+        syscall = (
+            "type=SYSCALL msg=audit(1777592459.506:32755): arch=c000003e "
+            "syscall=59 success=yes tty=pts/4 exit=0 a0=55b7 a1=55b8 "
+            "auid=1001 uid=1001 gid=1001 euid=1001 suid=1001 fsuid=1001 "
+            "comm=\"ssh\" exe=\"/usr/bin/ssh\" key=\"execve\" "
+            "AUID=\"socuser\" UID=\"socuser\""
+        )
+        execve = (
+            "type=EXECVE msg=audit(1777592459.506:32755): "
+            "argc=2 a0=\"ssh\" a1=\"fake@192.168.56.102\""
+        )
+        cwd = "type=CWD msg=audit(1777592459.506:32755): cwd=\"/home/socuser\""
+
+        alerts = []
+        self.assertIsNone(parse_line(syscall))
+        lateral_event = parse_line(execve)
+        add_event(lateral_event)
+        alerts.extend(process_event(lateral_event))
+        self.assertIsNone(parse_line(cwd))
+        duplicate_event = parse_line(execve)
+
+        lateral_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "LATERAL_MOVEMENT_SSH"
+        ]
+
+        self.assertIsNone(duplicate_event)
+        self.assertEqual(lateral_event["event_type"], "shell_command")
+        self.assertEqual(lateral_event["user"], "socuser")
+        self.assertEqual(lateral_event["command"], "ssh fake@192.168.56.102")
+        self.assertEqual(lateral_event["ip"], "192.168.56.102")
+        self.assertEqual(lateral_event["src_ip"], "192.168.56.102")
+        self.assertEqual(len(lateral_alerts), 1)
+        self.assertEqual(lateral_alerts[0]["type"], "LATERAL_MOVEMENT_SSH")
+        self.assertEqual(lateral_alerts[0]["severity"], "CRITICAL")
+        self.assertEqual(lateral_alerts[0]["ip"], "192.168.56.102")
+        self.assertEqual(lateral_alerts[0]["user"], "socuser")
+
+    def test_phase_4b_live_success_sudo_and_exact_audit_pair_correlate(self):
+        self.reset_runtime_state()
+        audit_time = datetime.fromtimestamp(1777667928.133)
+        success_time = audit_time - timedelta(seconds=30)
+        sudo_time = audit_time - timedelta(seconds=10)
+        log_lines = (
+            f"{success_time.strftime('%Y-%m-%dT%H:%M:%S')}.000000+01:00 ubuntu sshd[36819]: "
+            "Accepted password for socuser from 192.168.56.102 port 49780 ssh2",
+            f"{sudo_time.strftime('%Y-%m-%dT%H:%M:%S')}.000000+01:00 ubuntu sudo:  socuser : "
+            "TTY=pts/1 ; PWD=/home/socuser ; USER=root ; COMMAND=/usr/bin/whoami",
+            "type=SYSCALL msg=audit(1777667928.133:50571): arch=c000003e "
+            "syscall=59 success=yes tty=pts/4 exit=0 a0=55b7 a1=55b8 "
+            "auid=1001 uid=1001 gid=1001 euid=1001 suid=1001 fsuid=1001 "
+            "comm=\"ssh\" exe=\"/usr/bin/ssh\" key=\"execve\" "
+            "AUID=\"socuser\" UID=\"socuser\"",
+            "type=EXECVE msg=audit(1777667928.133:50571): "
+            "argc=2 a0=\"ssh\" a1=\"fake@192.168.56.102\"",
+        )
+        emitted_alerts = []
+        lateral_event = None
+
+        for line in log_lines:
+            event = parse_line(line)
+            if not event:
+                continue
+
+            add_event(event)
+            if event.get("audit_id") == "50571":
+                lateral_event = event
+
+            for alert in process_event(event):
+                for incident_alert in [alert] + correlation.correlate_alert(alert):
+                    timeline, success, compromise = get_timeline(
+                        incident_alert["ip"],
+                        incident_alert["user"],
+                    )
+                    if "related_alerts" in incident_alert:
+                        timeline = incident_alert["timeline"]
+                    elif not timeline:
+                        timeline = timeline_from_alert(incident_alert)
+
+                    emitted_alerts.append(incident_alert)
+                    incident.update_incident(
+                        incident_alert,
+                        timeline,
+                        success,
+                        compromise,
+                    )
+
+        alerts_by_type = {alert["type"]: alert for alert in emitted_alerts}
+
+        self.assertEqual(lateral_event["event_type"], "shell_command")
+        self.assertEqual(lateral_event["user"], "socuser")
+        self.assertEqual(lateral_event["ip"], "192.168.56.102")
+        self.assertEqual(lateral_event["src_ip"], "192.168.56.102")
+        self.assertEqual(lateral_event["command"], "ssh fake@192.168.56.102")
+        self.assertIn("PRIVILEGE_ESCALATION", alerts_by_type)
+        self.assertIn("HOST_COMPROMISE_CRITICAL", alerts_by_type)
+        self.assertIn("LATERAL_MOVEMENT_SSH", alerts_by_type)
+        self.assertEqual(alerts_by_type["HOST_COMPROMISE_CRITICAL"]["ip"], "192.168.56.102")
+        self.assertEqual(alerts_by_type["HOST_COMPROMISE_CRITICAL"]["user"], "socuser")
+        self.assertEqual(alerts_by_type["LATERAL_MOVEMENT_SSH"]["severity"], "CRITICAL")
+        self.assertEqual(alerts_by_type["LATERAL_MOVEMENT_SSH"]["ip"], "192.168.56.102")
+        self.assertEqual(alerts_by_type["LATERAL_MOVEMENT_SSH"]["user"], "socuser")
+
+    def test_live_collector_drains_exact_69613_audit_burst_to_lateral_movement(self):
+        self.reset_runtime_state()
+        auth_log = Path(self.tempdir.name) / "auth.log"
+        audit_log = Path(self.tempdir.name) / "audit.log"
+        auth_log.write_text("")
+        audit_log.write_text("")
+
+        audit_time = datetime.fromtimestamp(1777674065.011)
+        success_time = audit_time - timedelta(seconds=30)
+        sudo_time = audit_time - timedelta(seconds=10)
+        auth_lines = [
+            f"{success_time.strftime('%Y-%m-%dT%H:%M:%S')}.000000+01:00 ubuntu sshd[36819]: "
+            "Accepted password for socuser from 192.168.56.102 port 49780 ssh2\n",
+            f"{sudo_time.strftime('%Y-%m-%dT%H:%M:%S')}.000000+01:00 ubuntu sudo:  socuser : "
+            "TTY=pts/1 ; PWD=/home/socuser ; USER=root ; COMMAND=/usr/bin/whoami\n",
+        ]
+        audit_lines = [
+            "type=SYSCALL msg=audit(1777674065.011:69613): arch=c000003e "
+            "syscall=59 success=yes tty=pts/4 exit=0 a0=55b7 a1=55b8 "
+            "auid=1001 uid=1001 gid=1001 euid=1001 suid=1001 fsuid=1001 "
+            "comm=\"ssh\" exe=\"/usr/bin/ssh\" key=\"execve\" "
+            "AUID=\"socuser\" UID=\"socuser\"\n",
+            "type=EXECVE msg=audit(1777674065.011:69613): "
+            "argc=2 a0=\"ssh\" a1=\"fake@192.168.56.102\"\n",
+            "type=CWD msg=audit(1777674065.011:69613): cwd=\"/home/socuser\"\n",
+            "type=PATH msg=audit(1777674065.011:69613): "
+            "item=0 name=\"/usr/bin/ssh\" inode=123 dev=08:01 mode=0100755\n",
+            "type=PROCTITLE msg=audit(1777674065.011:69613): "
+            "proctitle=7373680066616B65403139322E3136382E35362E313032\n",
+        ]
+        expected_line_count = len(auth_lines) + len(audit_lines)
+        opened = threading.Event()
+        appended = threading.Event()
+        collected_lines = []
+        errors = []
+        original_sleep = collector_module.time.sleep
+
+        def wake_when_appended(_seconds):
+            opened.set()
+            appended.wait(1)
+
+        def collect_lines():
+            try:
+                live_lines = follow_logs((str(auth_log), str(audit_log)), replay=False)
+                for _ in range(expected_line_count):
+                    collected_lines.append(next(live_lines))
+                live_lines.close()
+            except Exception as exc:
+                errors.append(exc)
+
+        try:
+            collector_module.time.sleep = wake_when_appended
+            thread = threading.Thread(target=collect_lines)
+            thread.start()
+            self.assertTrue(opened.wait(1))
+            with auth_log.open("a") as auth_file:
+                auth_file.writelines(auth_lines)
+            with audit_log.open("a") as audit_file:
+                audit_file.writelines(audit_lines)
+            appended.set()
+            thread.join(2)
+        finally:
+            collector_module.time.sleep = original_sleep
+
+        self.assertEqual(errors, [])
+        self.assertEqual(len(collected_lines), expected_line_count)
+
+        emitted_alerts = []
+        lateral_event = None
+        for line in collected_lines:
+            event = parse_line(line)
+            if not event:
+                continue
+
+            add_event(event)
+            if event.get("audit_id") == "69613":
+                lateral_event = event
+
+            for alert in process_event(event):
+                emitted_alerts.extend([alert] + correlation.correlate_alert(alert))
+
+        alerts_by_type = {alert["type"]: alert for alert in emitted_alerts}
+
+        self.assertEqual(lateral_event["event_type"], "shell_command")
+        self.assertEqual(lateral_event["user"], "socuser")
+        self.assertEqual(lateral_event["command"], "ssh fake@192.168.56.102")
+        self.assertEqual(lateral_event["ip"], "192.168.56.102")
+        self.assertEqual(lateral_event["src_ip"], "192.168.56.102")
+        self.assertIn("HOST_COMPROMISE_CRITICAL", alerts_by_type)
+        self.assertIn("LATERAL_MOVEMENT_SSH", alerts_by_type)
+        self.assertEqual(alerts_by_type["LATERAL_MOVEMENT_SSH"]["severity"], "CRITICAL")
+        self.assertEqual(alerts_by_type["LATERAL_MOVEMENT_SSH"]["ip"], "192.168.56.102")
+        self.assertEqual(alerts_by_type["LATERAL_MOVEMENT_SSH"]["user"], "socuser")
+
+    def test_lateral_movement_rule_registered_once_and_emits_single_alert(self):
+        self.reset_runtime_state()
+        lateral_rules = [
+            rule for rule in RULES
+            if getattr(rule, "__name__", "").endswith(".lateral_movement")
+        ]
+        event = parse_line(
+            "2026-04-26T18:26:00.498504+01:00 host bash[4006]: "
+            "analyst: COMMAND=ssh backup@10.0.0.22"
+        )
+        alerts = process_event(event)
+        lateral_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "LATERAL_MOVEMENT_SSH"
+        ]
+
+        self.assertEqual(len(lateral_rules), 1)
+        self.assertEqual(len(lateral_alerts), 1)
+
+    def test_noisy_auditd_commands_do_not_return_shell_command(self):
+        self.reset_runtime_state()
+        commands = (
+            ("sh", "-c", "true"),
+            ("bash", "-c", "true"),
+            ("dash", "-c", "true"),
+            ("python3", "-c", "print('ok')"),
+            ("grep", "needle", "/var/log/auth.log"),
+            ("tail", "-f", "/var/log/auth.log"),
+            ("wc", "-l", "/var/log/audit/audit.log"),
+            ("clear",),
+            ("true",),
+            ("sleep", "1"),
+            ("echo", "ok"),
+            ("systemd-executor",),
+            ("nm-dispatcher",),
+            ("sadc",),
+            ("sa1",),
+            ("debian-sa1",),
+        )
+
+        for index, args in enumerate(commands):
+            audit_ts = datetime(2026, 4, 26, 18, 30, index).timestamp()
+            record_id = 8000 + index
+            syscall = (
+                f"type=SYSCALL msg=audit({audit_ts:.3f}:{record_id}): "
+                "arch=c000003e syscall=59 success=yes tty=pts/4 uid=1001 acct=\"socuser\""
+            )
+            execve_args = " ".join(
+                f"a{arg_index}=\"{arg}\""
+                for arg_index, arg in enumerate(args)
+            )
+            execve = (
+                f"type=EXECVE msg=audit({audit_ts:.3f}:{record_id}): "
+                f"argc={len(args)} {execve_args}"
+            )
+
+            self.assertIsNone(parse_line(syscall))
+            event = parse_line(execve)
+            self.assertIsNone(event)
+
+    def test_four_recon_auditd_commands_trigger_one_recon_burst(self):
+        self.reset_runtime_state()
+        alerts = []
+        commands = (
+            ("whoami",),
+            ("id",),
+            ("hostname",),
+            ("uname", "-a"),
+        )
+
+        for index, args in enumerate(commands):
+            audit_ts = datetime(2026, 4, 26, 18, 31, index).timestamp()
+            record_id = 8100 + index
+            syscall = (
+                f"type=SYSCALL msg=audit({audit_ts:.3f}:{record_id}): "
+                "arch=c000003e syscall=59 success=yes tty=pts/4 uid=1001 acct=\"socuser\""
+            )
+            execve_args = " ".join(
+                f"a{arg_index}=\"{arg}\""
+                for arg_index, arg in enumerate(args)
+            )
+            execve = (
+                f"type=EXECVE msg=audit({audit_ts:.3f}:{record_id}): "
+                f"argc={len(args)} {execve_args}"
+            )
+
+            self.assertIsNone(parse_line(syscall))
+            event = parse_line(execve)
+            self.assertEqual(event["event_type"], "shell_command")
+            alerts.extend(process_event(event))
+
+        recon_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "RECON_COMMAND_BURST"
+        ]
+        self.assertEqual(len(recon_alerts), 1)
+        self.assertEqual(recon_alerts[0]["commands"], ["whoami", "id", "hostname", "uname"])
+
+    def test_motd_style_auditd_recon_does_not_trigger_recon_burst(self):
+        self.reset_runtime_state()
+        alerts = []
+        commands = (
+            ("uname", "-a"),
+            ("id",),
+            ("find", "/", "-name", "release"),
+            ("env",),
+        )
+
+        for index, args in enumerate(commands):
+            audit_ts = datetime(2026, 4, 26, 18, 31, 20 + index).timestamp()
+            record_id = 8200 + index
+            syscall = (
+                f"type=SYSCALL msg=audit({audit_ts:.3f}:{record_id}): "
+                "arch=c000003e syscall=59 success=yes tty=(none) uid=1001 acct=\"socuser\""
+            )
+            execve_args = " ".join(
+                f"a{arg_index}=\"{arg}\""
+                for arg_index, arg in enumerate(args)
+            )
+            execve = (
+                f"type=EXECVE msg=audit({audit_ts:.3f}:{record_id}): "
+                f"argc={len(args)} {execve_args}"
+            )
+
+            self.assertIsNone(parse_line(syscall))
+            event = parse_line(execve)
+            self.assertIsNone(event)
+            if event:
+                alerts.extend(process_event(event))
+
+        self.assertNotIn(
+            "RECON_COMMAND_BURST",
+            [alert["type"] for alert in alerts],
+        )
+
+    def test_four_explicit_recon_commands_trigger_one_recon_burst(self):
+        self.reset_runtime_state()
+        alerts = []
+
+        for offset, command in enumerate(("whoami", "id", "hostname", "uname -a")):
+            event = parse_line(
+                f"2026-04-26T18:31:{offset:02d}.498504+01:00 host bash[410{offset}]: "
+                f"socuser: COMMAND={command}"
+            )
+            alerts.extend(process_event(event))
+
+        recon_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "RECON_COMMAND_BURST"
+        ]
+        self.assertEqual(len(recon_alerts), 1)
+        self.assertEqual(recon_alerts[0]["severity"], "MEDIUM")
+        self.assertEqual(recon_alerts[0]["attempts"], 4)
+        self.assertEqual(
+            recon_alerts[0]["commands"],
+            ["whoami", "id", "hostname", "uname"],
+        )
+
+    def test_recon_burst_cooldown_suppresses_duplicate_alerts(self):
+        self.reset_runtime_state()
+        alerts = []
+        commands = (
+            "whoami",
+            "id",
+            "hostname",
+            "uname -a",
+            "ip addr",
+            "ss -tulpn",
+            "cat /etc/passwd",
+        )
+
+        for offset, command in enumerate(commands):
+            event = parse_line(
+                f"2026-04-26T18:32:{offset:02d}.498504+01:00 host bash[420{offset}]: "
+                f"socuser: COMMAND={command}"
+            )
+            alerts.extend(process_event(event))
+
+        recon_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "RECON_COMMAND_BURST"
+        ]
+        self.assertEqual(len(recon_alerts), 1)
+
+    def test_lateral_movement_still_triggers_after_recon_filtering(self):
+        self.reset_runtime_state()
+        for line in (
+            "2026-04-26T18:33:00.498504+01:00 host sshd[36819]: "
+            "Accepted password for socuser from 192.168.56.102 port 49780 ssh2",
+            "2026-04-26T18:33:05.498504+01:00 host bash[4301]: "
+            "socuser: COMMAND=pwd",
+            "2026-04-26T18:33:10.498504+01:00 host sudo:  socuser : "
+            "TTY=pts/1 ; PWD=/home/socuser ; USER=root ; COMMAND=/usr/bin/whoami",
+        ):
+            event = parse_line(line)
+            add_event(event)
+            process_event(event)
+
+        event = parse_line(
+            "2026-04-26T18:33:20.498504+01:00 host bash[4302]: "
+            "socuser: COMMAND=ssh deploy@10.0.0.44"
+        )
+        add_event(event)
+        alerts = process_event(event)
+        lateral_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "LATERAL_MOVEMENT_SSH"
+        ]
+
+        self.assertEqual(len(lateral_alerts), 1)
+        self.assertEqual(lateral_alerts[0]["severity"], "CRITICAL")
+        self.assertEqual(lateral_alerts[0]["ip"], "192.168.56.102")
+        self.assertEqual(lateral_alerts[0]["user"], "socuser")
+
+    def test_lateral_movement_timeline_has_one_audit_shell_command(self):
+        self.reset_runtime_state()
+        audit_ts = datetime(2026, 4, 26, 18, 34, 20).timestamp()
+        log_lines = (
+            "2026-04-26T18:34:00.498504+01:00 host sshd[36819]: "
+            "Accepted password for socuser from 192.168.56.102 port 49780 ssh2",
+            "2026-04-26T18:34:10.498504+01:00 host sudo:  socuser : "
+            "TTY=pts/1 ; PWD=/home/socuser ; USER=root ; COMMAND=/usr/bin/whoami",
+            f"type=SYSCALL msg=audit({audit_ts:.3f}:8100): arch=c000003e "
+            "syscall=59 success=yes tty=pts/4 uid=1001 acct=\"socuser\"",
+            f"type=EXECVE msg=audit({audit_ts:.3f}:8100): "
+            "argc=2 a0=\"ssh\" a1=\"deploy@10.0.0.44\"",
+        )
+        updated = None
+
+        for line in log_lines:
+            event = parse_line(line)
+            if not event:
+                continue
+
+            add_event(event)
+            for alert in process_event(event):
+                for incident_alert in [alert] + correlation.correlate_alert(alert):
+                    timeline, success, compromise = get_timeline(
+                        incident_alert["ip"],
+                        incident_alert["user"],
+                    )
+                    if "related_alerts" in incident_alert:
+                        timeline = incident_alert["timeline"]
+                    elif not timeline:
+                        timeline = timeline_from_alert(incident_alert)
+
+                    updated = incident.update_incident(
+                        incident_alert,
+                        timeline,
+                        success,
+                        compromise,
+                    )
+
+        self.assertIsNotNone(updated)
+        self.assertEqual(updated["alert_type"], "LATERAL_MOVEMENT_SSH")
+        shell_entries = [
+            entry for entry in updated["timeline"]
+            if entry["event"] == "shell_command"
+        ]
+        self.assertEqual(len(shell_entries), 1)
+        self.assertEqual(
+            [entry["event"] for entry in updated["timeline"]],
+            ["success_login", "privilege_escalation", "shell_command"],
+        )
+
+    def test_refeeding_same_shell_command_does_not_duplicate_timeline(self):
+        self.reset_runtime_state()
+        event = parse_line(
+            "2026-04-26T18:35:00.498504+01:00 host bash[4401]: "
+            "socuser: COMMAND=ssh deploy@10.0.0.44"
+        )
+
+        add_event(event)
+        add_event(event)
+        timeline, success, compromise = get_timeline("local", "socuser")
+
+        self.assertEqual(
+            timeline,
+            [{"time": "18:35:00", "event": "shell_command"}],
+        )
+        self.assertFalse(success)
+        self.assertFalse(compromise)
+
+    def test_same_shell_command_in_same_second_dedupes_semantically(self):
+        self.reset_runtime_state()
+        first = parse_line(
+            "2026-04-26T18:36:00.100000+01:00 host bash[4402]: "
+            "socuser: COMMAND=ssh deploy@10.0.0.44"
+        )
+        second = parse_line(
+            "2026-04-26T18:36:00.900000+01:00 host bash[4403]: "
+            "socuser: COMMAND=ssh deploy@10.0.0.44"
+        )
+
+        add_event(first)
+        add_event(second)
+        timeline, success, compromise = get_timeline("local", "socuser")
+
+        self.assertEqual(
+            timeline,
+            [{"time": "18:36:00", "event": "shell_command"}],
+        )
+        self.assertFalse(success)
+        self.assertFalse(compromise)
+
+    def test_different_shell_commands_in_same_second_are_kept(self):
+        self.reset_runtime_state()
+        first = parse_line(
+            "2026-04-26T18:37:00.100000+01:00 host bash[4404]: "
+            "socuser: COMMAND=ssh deploy@10.0.0.44"
+        )
+        second = parse_line(
+            "2026-04-26T18:37:00.900000+01:00 host bash[4405]: "
+            "socuser: COMMAND=ssh backup@10.0.0.45"
+        )
+
+        add_event(first)
+        add_event(second)
+        timeline, success, compromise = get_timeline("local", "socuser")
+
+        self.assertEqual(
+            timeline,
+            [
+                {"time": "18:37:00", "event": "shell_command"},
+                {"time": "18:37:00", "event": "shell_command"},
+            ],
+        )
+        self.assertFalse(success)
+        self.assertFalse(compromise)
+
     def test_ubuntu_2404_iso_failed_logins_trigger_medium_ssh_brute_force(self):
         self.reset_runtime_state()
         alerts = []
@@ -1857,6 +3026,119 @@ class BackendHardeningTests(unittest.TestCase):
 
         self.assertEqual(event["event_type"], "privilege_escalation")
         self.assertNotIn("PRIVILEGE_ESCALATION", [alert["type"] for alert in alerts])
+
+    def test_privilege_escalation_ignores_harmless_sudo_grep_audit_log(self):
+        event = parse_line(
+            "2026-04-26T18:30:01.000000+01:00 hostname sudo: analyst : "
+            "TTY=pts/0 ; PWD=/home/analyst ; USER=root ; "
+            "COMMAND=/usr/bin/grep fake@192.168.56.102 /var/log/audit/audit.log"
+        )
+
+        alerts = process_event(event)
+
+        self.assertEqual(event["event_type"], "privilege_escalation")
+        self.assertEqual(event["command"], "/usr/bin/grep fake@192.168.56.102 /var/log/audit/audit.log")
+        self.assertNotIn("PRIVILEGE_ESCALATION", [alert["type"] for alert in alerts])
+
+    def test_privilege_escalation_ignores_minisoc_operator_startup_sudo(self):
+        for index, command in enumerate((
+            "/usr/bin/python3 main.py",
+            "/usr/bin/python3 cli.py --reset-state",
+        )):
+            with self.subTest(command=command):
+                self.reset_runtime_state()
+                event = parse_line(
+                    f"2026-04-26T18:30:{10 + index:02d}.000000+01:00 hostname sudo: juan-poker : "
+                    "TTY=pts/0 ; PWD=/home/juan-poker/minisoc_codex ; USER=root ; "
+                    f"COMMAND={command}"
+                )
+
+                alerts = process_event(event)
+
+                self.assertEqual(event["event_type"], "privilege_escalation")
+                self.assertNotIn("PRIVILEGE_ESCALATION", [alert["type"] for alert in alerts])
+
+    def test_privilege_escalation_ignores_minisoc_data_permission_sudo(self):
+        for index, command in enumerate((
+            "chown -R juan-poker:juan-poker data",
+            "/usr/bin/chown -R juan-poker:juan-poker data",
+        )):
+            with self.subTest(command=command):
+                self.reset_runtime_state()
+                event = parse_line(
+                    f"2026-04-26T18:30:{15 + index:02d}.000000+01:00 hostname sudo: juan-poker : "
+                    "TTY=pts/0 ; PWD=/home/juan-poker/minisoc_codex ; USER=root ; "
+                    f"COMMAND={command}"
+                )
+
+                alerts = process_event(event)
+
+                self.assertEqual(event["event_type"], "privilege_escalation")
+                self.assertNotIn("PRIVILEGE_ESCALATION", [alert["type"] for alert in alerts])
+
+    def test_privilege_escalation_still_alerts_on_sudo_whoami(self):
+        event = parse_line(
+            "2026-04-26T18:30:02.000000+01:00 hostname sudo: analyst : "
+            "TTY=pts/0 ; PWD=/home/analyst ; USER=root ; COMMAND=/usr/bin/whoami"
+        )
+
+        alerts = process_event(event)
+        privilege_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "PRIVILEGE_ESCALATION"
+        ]
+
+        self.assertEqual(event["event_type"], "privilege_escalation")
+        self.assertEqual(len(privilege_alerts), 1)
+        self.assertEqual(privilege_alerts[0]["user"], "analyst")
+        self.assertEqual(privilege_alerts[0]["command"], "/usr/bin/whoami")
+
+    def test_attacker_sudo_whoami_still_alerts(self):
+        event = parse_line(
+            "2026-04-26T18:30:20.000000+01:00 hostname sudo: socuser : "
+            "TTY=pts/1 ; PWD=/home/socuser ; USER=root ; COMMAND=/usr/bin/whoami"
+        )
+
+        alerts = process_event(event)
+        privilege_alerts = [
+            alert for alert in alerts
+            if alert["type"] == "PRIVILEGE_ESCALATION"
+        ]
+
+        self.assertEqual(len(privilege_alerts), 1)
+        self.assertEqual(privilege_alerts[0]["user"], "socuser")
+        self.assertEqual(privilege_alerts[0]["command"], "/usr/bin/whoami")
+
+    def test_privilege_escalation_does_not_suppress_risky_root_commands(self):
+        commands = (
+            "/bin/bash",
+            "/usr/bin/su root",
+            "/usr/sbin/usermod -aG sudo socuser",
+            "/usr/sbin/adduser backdoor",
+            "/usr/bin/chmod 4755 /tmp/sh",
+            "/usr/bin/chown root:root /tmp/sh",
+            "/usr/bin/chown -R juan-poker:juan-poker .",
+            "/usr/bin/chown -R root:root data",
+            "/usr/bin/systemctl restart ssh",
+        )
+
+        for index, command in enumerate(commands):
+            with self.subTest(command=command):
+                self.reset_runtime_state()
+                event = parse_line(
+                    f"2026-04-26T18:30:{30 + index:02d}.000000+01:00 hostname sudo: analyst : "
+                    "TTY=pts/0 ; PWD=/home/analyst ; USER=root ; "
+                    f"COMMAND={command}"
+                )
+
+                alerts = process_event(event)
+                privilege_alerts = [
+                    alert for alert in alerts
+                    if alert["type"] == "PRIVILEGE_ESCALATION"
+                ]
+
+                self.assertEqual(len(privilege_alerts), 1)
+                self.assertEqual(privilege_alerts[0]["command"], command)
 
     def test_real_ufw_nmap_scan_creates_high_port_scan_incident(self):
         self.reset_runtime_state()
@@ -2167,6 +3449,7 @@ class BackendHardeningTests(unittest.TestCase):
 
         expected_types = {
             "INVALID_USER_SPRAY",
+            "LATERAL_MOVEMENT_SSH",
             "PORT_SCAN",
             "POSSIBLE_DATA_EXFILTRATION",
             "POSSIBLE_SESSION_HIJACK",

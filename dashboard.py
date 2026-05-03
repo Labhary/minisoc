@@ -76,10 +76,30 @@ MITRE_ATTACK = {
         "technique_id": "T1548",
         "technique_name": "Abuse Elevation Control Mechanism",
     },
+    "LATERAL_MOVEMENT_SSH": {
+        "tactic": "Lateral Movement",
+        "technique_id": "T1021.004",
+        "technique_name": "SSH",
+    },
     "ACCOUNT_TAKEOVER_SUSPECTED": {
         "tactic": "Privilege Escalation",
         "technique_id": "T1078",
         "technique_name": "Valid Accounts",
+    },
+    "PERSISTENCE_AUTHORIZED_KEYS": {
+        "tactic": "Persistence",
+        "technique_id": "T1098.004",
+        "technique_name": "SSH Authorized Keys",
+    },
+    "PERSISTENCE_CRON": {
+        "tactic": "Persistence",
+        "technique_id": "T1053.003",
+        "technique_name": "Cron",
+    },
+    "PERSISTENCE_ADMIN_USER": {
+        "tactic": "Persistence",
+        "technique_id": "T1136.001",
+        "technique_name": "Local Account",
     },
     "RECON_COMMAND_BURST": {
         "tactic": "Discovery",
