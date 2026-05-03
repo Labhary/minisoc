@@ -263,6 +263,15 @@ class BackendHardeningTests(unittest.TestCase):
                 alert = self.alert(alert_type, severity)
                 self.assertEqual(incident.triage_recommendation(alert), expected)
 
+    def test_priority_score_increases_for_high_attempt_count(self):
+        alert = self.alert("SSH_BRUTE_FORCE", "HIGH")
+        alert["attempts"] = 12
+
+        priority = incident.compute_priority(alert)
+
+        self.assertEqual(priority["score"], 80)
+        self.assertEqual(priority["label"], "HIGH")
+
     def test_mitre_attack_known_alert_mappings(self):
         cases = {
             "SSH_BRUTE_FORCE": ("Credential Access", "T1110", "Brute Force"),
@@ -906,7 +915,7 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertIn("<th>MITRE</th>", html)
         self.assertIn("T1110", html)
         self.assertIn("Brute Force", html)
-        self.assertIn('["Case", "Summary", "Status", "Severity", "Triage", "Recommendation", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"]', html)
+        self.assertIn('["Case", "Summary", "Priority", "Status", "Severity", "Triage", "Recommendation", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"]', html)
 
         payload = data_response.get_json()
         self.assertEqual(payload["incidents"][0]["mitre"]["tactic"], "Credential Access")
@@ -1542,6 +1551,8 @@ class BackendHardeningTests(unittest.TestCase):
 
         self.assertEqual(payload["incidents"][0]["id"], critical["id"])
         self.assertEqual(payload["incidents"][0]["severity"], "CRITICAL")
+        self.assertEqual(payload["incidents"][0]["priority_score"], 100)
+        self.assertEqual(payload["incidents"][0]["priority_label"], "CRITICAL")
         self.assertEqual(payload["incidents"][1]["id"], high["id"])
         self.assertEqual(payload["incidents"][1]["owner"], "tier1")
         self.assertIn("age_label", payload["incidents"][0])
@@ -1647,7 +1658,7 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertIn("expiredSuppressionRules.textContent = data.suppression_health.expired_rules", html)
         self.assertIn("suppressedAlertsCount.textContent = data.suppression_health.suppressed_alerts", html)
 
-    def test_dashboard_prioritizes_untriaged_incidents_before_severity(self):
+    def test_dashboard_prioritizes_score_before_triage_state(self):
         triaged_critical = incident.update_incident(
             self.alert("HOST_COMPROMISE_CRITICAL", "CRITICAL", ip="203.0.113.30", user="root"),
             [{"time": "10:00:00", "event": "privilege_escalation"}],
@@ -1668,16 +1679,16 @@ class BackendHardeningTests(unittest.TestCase):
 
         self.assertEqual(data_response.status_code, 200)
         payload = data_response.get_json()
-        self.assertEqual(payload["incidents"][0]["id"], untriaged_high["id"])
-        self.assertEqual(payload["incidents"][0]["disposition"], "UNTRIAGED")
-        self.assertEqual(payload["incidents"][1]["id"], triaged_critical["id"])
-        self.assertEqual(payload["incidents"][1]["severity"], "CRITICAL")
+        self.assertEqual(payload["incidents"][0]["id"], triaged_critical["id"])
+        self.assertEqual(payload["incidents"][0]["priority_score"], 100)
+        self.assertEqual(payload["incidents"][1]["id"], untriaged_high["id"])
+        self.assertEqual(payload["incidents"][1]["disposition"], "UNTRIAGED")
 
         self.assertEqual(page_response.status_code, 200)
         html = page_response.get_data(as_text=True)
         self.assertLess(
-            html.index(f">{untriaged_high['id']}</a>"),
             html.index(f">{triaged_critical['id']}</a>"),
+            html.index(f">{untriaged_high['id']}</a>"),
         )
 
     def test_dashboard_disposition_column_and_filter_are_rendered(self):
@@ -1711,7 +1722,7 @@ class BackendHardeningTests(unittest.TestCase):
             1,
         )
         self.assertEqual(
-            html.count('const headers = ["Case", "Summary", "Status", "Severity", "Triage", "Recommendation", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"];'),
+            html.count('const headers = ["Case", "Summary", "Priority", "Status", "Severity", "Triage", "Recommendation", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"];'),
             1,
         )
 

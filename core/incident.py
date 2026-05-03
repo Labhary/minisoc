@@ -39,6 +39,12 @@ SEVERITY_RANK = {
     "HIGH": 3,
     "CRITICAL": 4,
 }
+PRIORITY_BASE_SCORE = {
+    "LOW": 30,
+    "MEDIUM": 50,
+    "HIGH": 70,
+    "CRITICAL": 90,
+}
 STATUS_RANK = {
     "OPEN": 1,
     "INVESTIGATING": 2,
@@ -380,6 +386,7 @@ def update_incident(alert, timeline, success, compromise):
     status = incident_status(alert, compromise)
     summary = build_incident_summary(alert)
     recommendation = build_incident_recommendation(alert)
+    priority = compute_priority(alert)
 
     # NEW incident
     if key not in incidents:
@@ -398,6 +405,8 @@ def update_incident(alert, timeline, success, compromise):
             "evidence": evidence,
             "summary": summary,
             "recommendation": recommendation,
+            "priority_score": priority["score"],
+            "priority_label": priority["label"],
             "status": status,
             "triage_recommendation": triage_recommendation(alert),
             "disposition": "UNTRIAGED",
@@ -421,6 +430,7 @@ def update_incident(alert, timeline, success, compromise):
 
         inc["alert_type"] = alert["type"]
         inc["severity"] = highest_severity(inc["severity"], alert["severity"])
+        priority = compute_priority({"type": alert["type"], "severity": inc["severity"]})
         inc["triage_recommendation"] = triage_recommendation(inc)
         inc.setdefault("disposition", "UNTRIAGED")
         inc.setdefault("resolution_reason", "UNSET")
@@ -430,6 +440,8 @@ def update_incident(alert, timeline, success, compromise):
         inc["evidence"] = evidence
         inc["summary"] = summary
         inc["recommendation"] = recommendation
+        inc["priority_score"] = priority["score"]
+        inc["priority_label"] = priority["label"]
         inc["last_update"] = now
 
         if inc["status"] != "RESOLVED":
@@ -470,6 +482,36 @@ def build_incident_recommendation(alert):
         alert["type"],
         triage_recommendation(alert),
     )
+
+
+def compute_priority(alert):
+    score = PRIORITY_BASE_SCORE.get(alert.get("severity"), 0)
+    alert_type = alert.get("type")
+
+    if alert_type == "HOST_COMPROMISE_CRITICAL":
+        score += 10
+    if alert_type == "LATERAL_MOVEMENT_SSH":
+        score += 5
+    if alert_type == "PRIVILEGE_ESCALATION":
+        score += 5
+
+    attempts = alert.get("attempts", 0)
+    if attempts > 10:
+        score += 10
+    elif attempts > 3:
+        score += 5
+
+    score = min(score, 100)
+    if score >= 90:
+        label = "CRITICAL"
+    elif score >= 70:
+        label = "HIGH"
+    elif score >= 40:
+        label = "MEDIUM"
+    else:
+        label = "LOW"
+
+    return {"score": score, "label": label}
 
 
 def evidence_from_alert(alert):
