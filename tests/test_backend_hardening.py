@@ -2306,6 +2306,39 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(lateral_alerts[0]["remote_target"], "192.168.56.102")
         self.assertEqual(lateral_alerts[0]["tool"], "ssh")
 
+    def test_lateral_movement_incident_summary_renders_in_dashboard_and_detail(self):
+        alert = self.alert(
+            "LATERAL_MOVEMENT_SSH",
+            "HIGH",
+            ip="192.168.56.102",
+            user="socuser",
+        )
+        alert.update({
+            "command": "ssh fake@192.168.56.102",
+            "remote_target": "192.168.56.102",
+            "tool": "ssh",
+        })
+
+        created = incident.update_incident(
+            alert,
+            timeline_from_alert(alert),
+            success=False,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            dashboard_response = client.get("/")
+            detail_response = client.get(f"/incidents/{created['id']}")
+
+        expected_summary = "socuser executed SSH to 192.168.56.102"
+        dashboard_html = dashboard_response.get_data(as_text=True)
+        detail_html = detail_response.get_data(as_text=True)
+        self.assertEqual(created["summary"], expected_summary)
+        self.assertEqual(dashboard_response.status_code, 200)
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertIn(expected_summary, dashboard_html)
+        self.assertIn(expected_summary, detail_html)
+
     def test_live_audit_pair_with_named_auid_emits_lateral_movement(self):
         self.reset_runtime_state()
         for line in (

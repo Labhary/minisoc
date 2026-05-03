@@ -373,6 +373,7 @@ def update_incident(alert, timeline, success, compromise):
     key = get_incident_key(alert)
     now = current_time()
     status = incident_status(alert, compromise)
+    summary = build_incident_summary(alert)
 
     # NEW incident
     if key not in incidents:
@@ -389,6 +390,7 @@ def update_incident(alert, timeline, success, compromise):
             "attempts": evidence.get("unique_port_count", alert["attempts"]),
             "timeline": timeline,
             "evidence": evidence,
+            "summary": summary,
             "status": status,
             "triage_recommendation": triage_recommendation(alert),
             "disposition": "UNTRIAGED",
@@ -419,6 +421,7 @@ def update_incident(alert, timeline, success, compromise):
         inc["attempts"] = evidence.get("unique_port_count", alert["attempts"])
         inc["timeline"] = timeline
         inc["evidence"] = evidence
+        inc["summary"] = summary
         inc["last_update"] = now
 
         if inc["status"] != "RESOLVED":
@@ -433,6 +436,25 @@ def update_incident(alert, timeline, success, compromise):
 
     incident_store.save_incident_record(incidents[key])
     return incidents[key]
+
+
+def build_incident_summary(alert):
+    alert_type = alert["type"]
+    user = alert["user"]
+
+    if alert_type == "LATERAL_MOVEMENT_SSH":
+        return f"{user} executed SSH to {alert.get('remote_target', '')}"
+
+    if alert_type == "HOST_COMPROMISE_CRITICAL":
+        return f"{user} likely compromised after successful login and privilege escalation"
+
+    if alert_type == "PRIVILEGE_ESCALATION":
+        return f"{user} executed {alert.get('command', '')} as root"
+
+    if alert_type == "PORT_SCAN":
+        return f"Port scan detected from {alert['ip']}"
+
+    return f"{alert_type} detected for {user}"
 
 
 def evidence_from_alert(alert):

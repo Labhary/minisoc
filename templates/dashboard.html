@@ -148,6 +148,7 @@
                 <tr>
                   <th class="selection-col"><input type="checkbox" id="selectAllIncidents" aria-label="Select all incidents"></th>
                   <th>Case</th>
+                  <th>Summary</th>
                   <th>Status</th>
                   <th>Severity</th>
                   <th>Triage</th>
@@ -169,6 +170,7 @@
                 <tr class="{% if incident.sla_class == 'sla-breach' %}sla-overdue-row{% endif %}">
                   <td class="selection-col"><input type="checkbox" class="incident-select" value="{{ incident.id }}" aria-label="Select {{ incident.id }}"></td>
                   <td><a href="{{ url_for('incident_detail', case_id=incident.id) }}">{{ incident.id }}</a></td>
+                  <td>{{ incident.summary }}</td>
                   <td class="status">{{ incident.status }}</td>
                   <td class="severity">{{ incident.severity }}</td>
                   <td class="triage">{{ incident.triage_recommendation }}</td>
