@@ -2147,7 +2147,8 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(lateral_alerts[0]["ip"], "local")
         self.assertEqual(lateral_alerts[0]["user"], "analyst")
         self.assertEqual(lateral_alerts[0]["command"], "ssh backup@10.0.0.22")
-        self.assertEqual(lateral_alerts[0]["remote_target"], "backup@10.0.0.22")
+        self.assertEqual(lateral_alerts[0]["remote_target"], "10.0.0.22")
+        self.assertEqual(lateral_alerts[0]["tool"], "ssh")
 
     def test_scp_and_rsync_commands_emit_lateral_movement_high(self):
         self.reset_runtime_state()
@@ -2302,6 +2303,8 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(lateral_alerts[0]["ip"], "192.168.56.102")
         self.assertEqual(lateral_alerts[0]["user"], "socuser")
         self.assertEqual(lateral_alerts[0]["command"], "ssh fake@192.168.56.102")
+        self.assertEqual(lateral_alerts[0]["remote_target"], "192.168.56.102")
+        self.assertEqual(lateral_alerts[0]["tool"], "ssh")
 
     def test_live_audit_pair_with_named_auid_emits_lateral_movement(self):
         self.reset_runtime_state()

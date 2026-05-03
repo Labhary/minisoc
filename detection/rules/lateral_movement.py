@@ -113,7 +113,7 @@ def _ssh_target(args):
         if arg.startswith("-"):
             continue
         if REMOTE_SSH_TARGET.match(arg):
-            return arg
+            return arg.split("@", 1)[1]
     return None
 
 
