@@ -97,6 +97,7 @@ margin-right:8px;
 
 <dl class="summary-list">
 <div><dt>Summary</dt><dd>{{ incident.summary }}</dd></div>
+<div><dt>Priority</dt><dd>{{ incident.priority_label }} · {{ incident.priority_score }}</dd></div>
 <div><dt>Alert</dt><dd>{{ incident.alert_type }}</dd></div>
 <div><dt>Severity</dt><dd>{{ incident.severity }}</dd></div>
 <div><dt>Status</dt><dd>{{ incident.status }}</dd></div>
@@ -146,6 +147,20 @@ margin-right:8px;
 {% endif %}
 
 <a class="report-btn" href="{{ url_for('incident_report', case_id=incident.id) }}">Export PDF Report</a>
+
+<form method="post" action="{{ url_for('assign_owner', case_id=incident.id) }}">
+<input type="hidden" name="owner" value="analyst">
+<button class="note-btn">Assign to me</button>
+</form>
+
+<form method="post" action="{{ url_for('investigate_incident', case_id=incident.id) }}">
+<button class="note-btn">Mark as INVESTIGATING</button>
+</form>
+
+<form method="post" action="{{ url_for('resolve_incident', case_id=incident.id) }}">
+<input type="hidden" name="resolution_reason" value="UNSET">
+<button class="resolve-btn">Mark as RESOLVED</button>
+</form>
 
 <form method="post" action="{{ url_for('assign_owner', case_id=incident.id) }}">
 <input type="text" name="owner" value="{{ incident.owner }}" placeholder="Assign owner">

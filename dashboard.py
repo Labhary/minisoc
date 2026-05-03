@@ -342,6 +342,15 @@ def reopen_incident(case_id):
     return redirect(url_for("incident_detail", case_id=case_id))
 
 
+@app.route("/incidents/<case_id>/investigate", methods=["POST"])
+def investigate_incident(case_id):
+    incident = incident_service.mark_investigating(case_id)
+    if not incident:
+        abort(404)
+
+    return redirect(url_for("incident_detail", case_id=case_id))
+
+
 @app.route("/incidents/<case_id>/severity", methods=["POST"])
 def update_severity(case_id):
     severity = request.form.get("severity", "")
@@ -459,9 +468,11 @@ def fetch_incidents(connection):
         """
         SELECT id, legacy_id, ip, user, alert_type, severity, owner, status, attempts,
                start, end, last_update, triage_recommendation, disposition,
-               resolution_reason, timeline, notes, history, evidence, summary, recommendation
+               resolution_reason, timeline, notes, history, evidence, summary, recommendation,
+               priority_score, priority_label
         FROM incidents
         ORDER BY
+            priority_score DESC,
             CASE WHEN disposition = 'UNTRIAGED' THEN 0 ELSE 1 END,
             CASE WHEN severity = 'CRITICAL' THEN 0 ELSE 1 END,
             last_update DESC,
@@ -479,7 +490,8 @@ def fetch_incident(connection, case_id):
         """
         SELECT id, legacy_id, ip, user, alert_type, severity, owner, status, attempts,
                start, end, last_update, triage_recommendation, disposition,
-               resolution_reason, timeline, notes, history, evidence, summary, recommendation
+               resolution_reason, timeline, notes, history, evidence, summary, recommendation,
+               priority_score, priority_label
         FROM incidents
         WHERE id = ? OR legacy_id = ?
         """,
@@ -524,6 +536,8 @@ def incident_from_row(row):
     incident["evidence"] = json.loads(incident.get("evidence") or "{}")
     incident["summary"] = incident.get("summary") or f"{incident['alert_type']} detected for {incident['user']}"
     incident["recommendation"] = incident.get("recommendation") or incident.get("triage_recommendation") or "NEEDS_REVIEW"
+    incident["priority_score"] = incident.get("priority_score") or priority_score_from_severity(incident["severity"])
+    incident["priority_label"] = incident.get("priority_label") or priority_label_from_score(incident["priority_score"])
     incident["owner"] = incident.get("owner") or ""
     incident["triage_recommendation"] = normalize_triage_recommendation(
         incident.get("triage_recommendation") or "NEEDS_REVIEW"
@@ -543,6 +557,25 @@ def incident_from_row(row):
 
 def normalize_triage_recommendation(value):
     return value if value in {"NEEDS_REVIEW", "LIKELY_TRUE_POSITIVE", "LIKELY_FALSE_POSITIVE"} else "NEEDS_REVIEW"
+
+
+def priority_score_from_severity(severity):
+    return {
+        "CRITICAL": 90,
+        "HIGH": 70,
+        "MEDIUM": 50,
+        "LOW": 30,
+    }.get(severity, 0)
+
+
+def priority_label_from_score(score):
+    if score >= 90:
+        return "CRITICAL"
+    if score >= 70:
+        return "HIGH"
+    if score >= 40:
+        return "MEDIUM"
+    return "LOW"
 
 
 def display_evidence(evidence):

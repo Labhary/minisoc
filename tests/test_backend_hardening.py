@@ -1452,6 +1452,31 @@ class BackendHardeningTests(unittest.TestCase):
             ["owner_changed", "severity_changed", "reopened"],
         )
 
+    def test_incident_detail_quick_assign_to_me_updates_owner(self):
+        created = incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            detail_response = client.get(f"/incidents/{created['id']}")
+            owner_response = client.post(
+                f"/incidents/{created['id']}/owner",
+                data={"owner": "analyst"},
+            )
+
+        html = detail_response.get_data(as_text=True)
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertEqual(owner_response.status_code, 302)
+        self.assertIn("Assign to me", html)
+        self.assertIn("Mark as INVESTIGATING", html)
+        self.assertIn("Mark as RESOLVED", html)
+
+        loaded = incident.get_incident(created["id"])
+        self.assertEqual(loaded["owner"], "analyst")
+
     def test_dashboard_disposition_update_uses_incident_lifecycle(self):
         created = incident.update_incident(
             self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),

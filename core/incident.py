@@ -255,6 +255,18 @@ def reopen_incident(incident_id, note="Reopened from dashboard"):
     return persist_incident(incident)
 
 
+def mark_investigating(incident_id, note="Marked investigating from dashboard"):
+    incident = get_incident(incident_id)
+    if not incident:
+        return None
+
+    now = current_time()
+    incident["status"] = "INVESTIGATING"
+    incident["last_update"] = now
+    add_history(incident, "status_changed", note, now)
+    return persist_incident(incident)
+
+
 def override_severity(incident_id, severity):
     if severity not in SEVERITY_RANK:
         raise ValueError(f"Invalid severity: {severity}")

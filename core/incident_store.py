@@ -49,6 +49,8 @@ def init_db(connection):
             evidence TEXT NOT NULL DEFAULT '{}',
             summary TEXT NOT NULL DEFAULT '',
             recommendation TEXT NOT NULL DEFAULT '',
+            priority_score INTEGER NOT NULL DEFAULT 0,
+            priority_label TEXT NOT NULL DEFAULT '',
             UNIQUE(ip, user)
         )
         """
@@ -119,6 +121,7 @@ def init_db(connection):
     ensure_evidence_column(connection)
     ensure_summary_column(connection)
     ensure_recommendation_column(connection)
+    ensure_priority_columns(connection)
     ensure_suppression_rule_columns(connection)
     connection.commit()
 
@@ -185,6 +188,17 @@ def ensure_recommendation_column(connection):
     }
     if "recommendation" not in columns:
         connection.execute("ALTER TABLE incidents ADD COLUMN recommendation TEXT NOT NULL DEFAULT ''")
+
+
+def ensure_priority_columns(connection):
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(incidents)").fetchall()
+    }
+    if "priority_score" not in columns:
+        connection.execute("ALTER TABLE incidents ADD COLUMN priority_score INTEGER NOT NULL DEFAULT 0")
+    if "priority_label" not in columns:
+        connection.execute("ALTER TABLE incidents ADD COLUMN priority_label TEXT NOT NULL DEFAULT ''")
 
 
 def ensure_suppression_rule_columns(connection):
@@ -559,6 +573,8 @@ def save_incident(connection, incident):
         "evidence": json.dumps(incident.get("evidence", {})),
         "summary": incident.get("summary", ""),
         "recommendation": incident.get("recommendation", ""),
+        "priority_score": incident.get("priority_score", 0),
+        "priority_label": incident.get("priority_label", ""),
     }
 
     existing = connection.execute(
@@ -574,7 +590,8 @@ def save_incident(connection, incident):
             SET legacy_id = ?, alert_type = ?, severity = ?, owner = ?, start = ?, end = ?,
                 attempts = ?, timeline = ?, status = ?, triage_recommendation = ?,
                 disposition = ?, resolution_reason = ?, last_update = ?,
-                notes = ?, history = ?, evidence = ?, summary = ?, recommendation = ?
+                notes = ?, history = ?, evidence = ?, summary = ?, recommendation = ?,
+                priority_score = ?, priority_label = ?
             WHERE case_number = ?
             """,
             (
@@ -596,6 +613,8 @@ def save_incident(connection, incident):
                 payload["evidence"],
                 payload["summary"],
                 payload["recommendation"],
+                payload["priority_score"],
+                payload["priority_label"],
                 existing["case_number"],
             ),
         )
@@ -605,9 +624,10 @@ def save_incident(connection, incident):
             INSERT INTO incidents (
                 legacy_id, ip, user, alert_type, severity, owner, start, end, attempts,
                 timeline, status, triage_recommendation, disposition, resolution_reason,
-                last_update, notes, history, evidence, summary, recommendation
+                last_update, notes, history, evidence, summary, recommendation,
+                priority_score, priority_label
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload["legacy_id"],
@@ -630,6 +650,8 @@ def save_incident(connection, incident):
                 payload["evidence"],
                 payload["summary"],
                 payload["recommendation"],
+                payload["priority_score"],
+                payload["priority_label"],
             ),
         )
         incident["id"] = f"CASE-{cursor.lastrowid:06d}"
@@ -665,12 +687,35 @@ def row_to_incident(row):
         "evidence": json.loads(row["evidence"] or "{}"),
         "summary": row["summary"] or f"{row['alert_type']} detected for {row['user']}",
         "recommendation": row["recommendation"] or triage,
+        "priority_score": row["priority_score"] or priority_score_from_severity(row["severity"]),
+        "priority_label": row["priority_label"] or priority_label_from_score(
+            row["priority_score"] or priority_score_from_severity(row["severity"])
+        ),
     }
 
 
 def normalize_triage_recommendation(value):
     allowed = {"NEEDS_REVIEW", "LIKELY_TRUE_POSITIVE", "LIKELY_FALSE_POSITIVE"}
     return value if value in allowed else "NEEDS_REVIEW"
+
+
+def priority_score_from_severity(severity):
+    return {
+        "CRITICAL": 90,
+        "HIGH": 70,
+        "MEDIUM": 50,
+        "LOW": 30,
+    }.get(severity, 0)
+
+
+def priority_label_from_score(score):
+    if score >= 90:
+        return "CRITICAL"
+    if score >= 70:
+        return "HIGH"
+    if score >= 40:
+        return "MEDIUM"
+    return "LOW"
 
 
 def migrate_json_incidents():
@@ -693,6 +738,8 @@ def migrate_json_incidents():
             incident.setdefault("evidence", {})
             incident.setdefault("summary", "")
             incident.setdefault("recommendation", "")
+            incident.setdefault("priority_score", 0)
+            incident.setdefault("priority_label", "")
             incident.setdefault("owner", "")
             incident.setdefault("triage_recommendation", "NEEDS_REVIEW")
             incident.setdefault("disposition", "UNTRIAGED")

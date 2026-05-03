@@ -149,6 +149,7 @@
                   <th class="selection-col"><input type="checkbox" id="selectAllIncidents" aria-label="Select all incidents"></th>
                   <th>Case</th>
                   <th>Summary</th>
+                  <th>Priority</th>
                   <th>Status</th>
                   <th>Severity</th>
                   <th>Triage</th>
@@ -172,6 +173,7 @@
                   <td class="selection-col"><input type="checkbox" class="incident-select" value="{{ incident.id }}" aria-label="Select {{ incident.id }}"></td>
                   <td><a href="{{ url_for('incident_detail', case_id=incident.id) }}">{{ incident.id }}</a></td>
                   <td>{{ incident.summary }}</td>
+                  <td>{{ incident.priority_label }} · {{ incident.priority_score }}</td>
                   <td class="status">{{ incident.status }}</td>
                   <td class="severity">{{ incident.severity }}</td>
                   <td class="triage">{{ incident.triage_recommendation }}</td>
@@ -339,6 +341,10 @@
         summaryCell.textContent = incident.summary || "";
         row.appendChild(summaryCell);
 
+        const priorityCell = document.createElement("td");
+        priorityCell.textContent = `${incident.priority_label} · ${incident.priority_score}`;
+        row.appendChild(priorityCell);
+
         [
           ["status", incident.status],
           ["severity", incident.severity],
@@ -482,7 +488,7 @@
     }
 
     function visibleCsvRows() {
-      const headers = ["Case", "Summary", "Status", "Severity", "Triage", "Recommendation", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"];
+      const headers = ["Case", "Summary", "Priority", "Status", "Severity", "Triage", "Recommendation", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"];
       const rows = Array.from(document.querySelectorAll("#incidentTable tbody tr"))
         .filter(row => !row.hidden)
         .map(row => Array.from(row.cells).slice(1).map(cell => cell.innerText.trim()));
