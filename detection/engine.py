@@ -1,4 +1,5 @@
 from detection.rules import (
+    command_data_exfiltration,
     concurrent_logins,
     data_exfiltration,
     invalid_user_spray,
@@ -26,6 +27,7 @@ RULES = (
     lateral_movement,
     persistence,
     recon_command_burst,
+    command_data_exfiltration,
     data_exfiltration,
     suspicious_outbound_callback,
 )

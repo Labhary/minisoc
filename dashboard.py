@@ -116,6 +116,11 @@ MITRE_ATTACK = {
         "technique_id": "T1041",
         "technique_name": "Exfiltration Over C2 Channel",
     },
+    "DATA_EXFILTRATION_CONFIRMED": {
+        "tactic": "Exfiltration",
+        "technique_id": "T1041",
+        "technique_name": "Exfiltration Over C2 Channel",
+    },
     "SUSPICIOUS_OUTBOUND_CALLBACK": {
         "tactic": "Command and Control",
         "technique_id": "T1095",
@@ -172,6 +177,18 @@ ANALYST_GUIDANCE = {
         "Estimate data sensitivity and transfer volume from available evidence.",
         "Check whether the user or host has approved data-transfer activity.",
         "Preserve evidence and escalate if sensitive data may have left the network.",
+    ],
+    "DATA_EXFILTRATION": [
+        "Confirm the file path, transfer command, and destination endpoint.",
+        "Estimate data sensitivity and transfer volume from available evidence.",
+        "Check whether the user or host has approved data-transfer activity.",
+        "Preserve evidence and escalate if sensitive data may have left the network.",
+    ],
+    "DATA_EXFILTRATION_CONFIRMED": [
+        "Contain the host and preserve command, destination, and file-transfer evidence.",
+        "Estimate data sensitivity and transfer volume from available evidence.",
+        "Review related compromise activity before and after the transfer.",
+        "Escalate incident response if data exposure is likely.",
     ],
 }
 

@@ -14,6 +14,7 @@ def correlate_alert(alert):
     direct_correlation = _build_direct_correlation(alert)
     if direct_correlation and not _already_emitted(direct_correlation):
         correlated_alerts.append(direct_correlation)
+        alert_history.append(direct_correlation)
 
     for previous in alert_history[:-1]:
         correlated_alert = _build_correlation(previous, alert)
@@ -58,6 +59,21 @@ def _build_correlation(first, second):
             second,
             30 * 60,
         )
+
+    if {first_type, second_type} == {"HOST_COMPROMISE_CRITICAL", "DATA_EXFILTRATION"}:
+        correlated = _same_user_correlation(
+            "DATA_EXFILTRATION_CONFIRMED",
+            "CRITICAL",
+            first,
+            second,
+            10 * 60,
+        )
+        if correlated:
+            exfil_alert = first if first_type == "DATA_EXFILTRATION" else second
+            correlated["command"] = exfil_alert.get("command", "")
+            correlated["remote_target"] = exfil_alert.get("remote_target", "")
+            correlated["tool"] = exfil_alert.get("tool", "")
+        return correlated
 
     return None
 
