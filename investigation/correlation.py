@@ -60,7 +60,7 @@ def _build_correlation(first, second):
             30 * 60,
         )
 
-    if {first_type, second_type} == {"HOST_COMPROMISE_CRITICAL", "DATA_EXFILTRATION"}:
+    if {first_type, second_type} == {"HOST_COMPROMISE_CRITICAL", "DATA_EXFILTRATION_ATTEMPT"}:
         correlated = _same_user_correlation(
             "DATA_EXFILTRATION_CONFIRMED",
             "CRITICAL",
@@ -69,7 +69,7 @@ def _build_correlation(first, second):
             10 * 60,
         )
         if correlated:
-            exfil_alert = first if first_type == "DATA_EXFILTRATION" else second
+            exfil_alert = first if first_type == "DATA_EXFILTRATION_ATTEMPT" else second
             correlated["command"] = exfil_alert.get("command", "")
             correlated["remote_target"] = exfil_alert.get("remote_target", "")
             correlated["tool"] = exfil_alert.get("tool", "")

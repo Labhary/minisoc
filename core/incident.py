@@ -9,6 +9,8 @@ VALID_TRIAGE_RECOMMENDATIONS = {
     "LIKELY_FALSE_POSITIVE",
 }
 ACTIONABLE_RECOMMENDATIONS = {
+    "DATA_EXFILTRATION_ATTEMPT": "Validate whether the transfer command succeeded. Preserve command evidence and review destination authorization.",
+    "DATA_EXFILTRATION_CONFIRMED": "Immediate containment required. Preserve transfer evidence, assess exposed data, and escalate incident response.",
     "LATERAL_MOVEMENT_SSH": "Investigate source host, verify if SSH activity is authorized, isolate system if suspicious.",
     "HOST_COMPROMISE_CRITICAL": "Immediate containment required. Isolate host, revoke credentials, review all recent activity.",
     "PRIVILEGE_ESCALATION": "Verify if privilege escalation was authorized. Check command and user context.",

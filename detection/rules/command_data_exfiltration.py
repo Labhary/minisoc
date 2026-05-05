@@ -20,7 +20,7 @@ def detect(event):
 
     timestamp = event["timestamp"]
     return {
-        "type": "DATA_EXFILTRATION",
+        "type": "DATA_EXFILTRATION_ATTEMPT",
         "severity": "HIGH",
         "ip": event["ip"],
         "user": event["user"],
