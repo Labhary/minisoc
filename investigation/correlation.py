@@ -61,18 +61,14 @@ def _build_correlation(first, second):
         )
 
     if {first_type, second_type} == {"HOST_COMPROMISE_CRITICAL", "DATA_EXFILTRATION_ATTEMPT"}:
-        correlated = _same_user_correlation(
-            "DATA_EXFILTRATION_CONFIRMED",
-            "CRITICAL",
-            first,
-            second,
-            10 * 60,
-        )
+        correlated = _exfiltration_confirmation(first, second)
         if correlated:
             exfil_alert = first if first_type == "DATA_EXFILTRATION_ATTEMPT" else second
             correlated["command"] = exfil_alert.get("command", "")
             correlated["remote_target"] = exfil_alert.get("remote_target", "")
             correlated["tool"] = exfil_alert.get("tool", "")
+            if exfil_alert.get("attempts", 1) > 1:
+                correlated["confidence"] = "HIGH"
         return correlated
 
     return None
@@ -132,6 +128,47 @@ def _same_user_correlation(alert_type, severity, first, second, window_seconds):
 
     ip = second["ip"] if second["ip"] != "local" else first["ip"]
     return _correlated_alert(alert_type, severity, first, second, ip, first["user"])
+
+
+def _exfiltration_confirmation(first, second):
+    if first["ip"] != second["ip"] or first["user"] != second["user"]:
+        return None
+    if not _within_window(first, second, 3 * 60):
+        return None
+    if not _matching_privilege_escalation(first, second, 3 * 60):
+        return None
+
+    return _correlated_alert(
+        "DATA_EXFILTRATION_CONFIRMED",
+        "CRITICAL",
+        first,
+        second,
+        first["ip"],
+        first["user"],
+    )
+
+
+def _matching_privilege_escalation(first, second, window_seconds):
+    start_time = min(_parse_alert_time(first), _parse_alert_time(second))
+    end_time = max(_parse_alert_time(first), _parse_alert_time(second))
+
+    for alert in alert_history:
+        if alert["type"] != "PRIVILEGE_ESCALATION":
+            continue
+        if alert["ip"] != first["ip"] or alert["user"] != first["user"]:
+            continue
+
+        alert_time = _parse_alert_time(alert)
+        if start_time <= alert_time <= end_time:
+            return True
+        distance_from_window = max(
+            abs((alert_time - start_time).total_seconds()),
+            abs((alert_time - end_time).total_seconds()),
+        )
+        if distance_from_window <= window_seconds:
+            return True
+
+    return False
 
 
 def _correlated_alert(alert_type, severity, first, second, ip, user):
