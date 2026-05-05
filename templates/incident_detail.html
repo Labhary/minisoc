@@ -72,6 +72,27 @@ color:white;
 margin-top:10px;
 margin-right:8px;
 }
+.checklist-item{
+display:flex;
+align-items:center;
+justify-content:space-between;
+gap:12px;
+}
+.checklist-item span{
+flex:1;
+}
+.checklist-item form{
+margin:0;
+}
+.checklist-item button{
+margin:0;
+padding:7px 10px;
+}
+.checklist-done{
+color:#86efac;
+font-size:12px;
+text-transform:uppercase;
+}
 </style>
 </head>
 
@@ -223,6 +244,31 @@ margin-right:8px;
 <button class="note-btn">Add Note</button>
 </form>
 
+</article>
+
+
+<article class="panel">
+<div class="panel-heading">
+<h2>Investigation Checklist</h2>
+</div>
+
+<ol class="timeline">
+{% for item in incident.checklist %}
+<li class="checklist-item">
+<span>{{ item.name }}</span>
+{% if item.complete %}
+<strong class="checklist-done">Complete</strong>
+{% else %}
+<form method="post" action="{{ url_for('complete_checklist_item', case_id=incident.id) }}">
+<input type="hidden" name="item_name" value="{{ item.name }}">
+<button class="note-btn">Mark Complete</button>
+</form>
+{% endif %}
+</li>
+{% else %}
+<li class="empty">No checklist items.</li>
+{% endfor %}
+</ol>
 </article>
 
 

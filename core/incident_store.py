@@ -51,6 +51,7 @@ def init_db(connection):
             recommendation TEXT NOT NULL DEFAULT '',
             priority_score INTEGER NOT NULL DEFAULT 0,
             priority_label TEXT NOT NULL DEFAULT '',
+            checklist TEXT NOT NULL DEFAULT '[]',
             UNIQUE(ip, user)
         )
         """
@@ -122,6 +123,7 @@ def init_db(connection):
     ensure_summary_column(connection)
     ensure_recommendation_column(connection)
     ensure_priority_columns(connection)
+    ensure_checklist_column(connection)
     ensure_suppression_rule_columns(connection)
     connection.commit()
 
@@ -199,6 +201,15 @@ def ensure_priority_columns(connection):
         connection.execute("ALTER TABLE incidents ADD COLUMN priority_score INTEGER NOT NULL DEFAULT 0")
     if "priority_label" not in columns:
         connection.execute("ALTER TABLE incidents ADD COLUMN priority_label TEXT NOT NULL DEFAULT ''")
+
+
+def ensure_checklist_column(connection):
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(incidents)").fetchall()
+    }
+    if "checklist" not in columns:
+        connection.execute("ALTER TABLE incidents ADD COLUMN checklist TEXT NOT NULL DEFAULT '[]'")
 
 
 def ensure_suppression_rule_columns(connection):
@@ -575,6 +586,7 @@ def save_incident(connection, incident):
         "recommendation": incident.get("recommendation", ""),
         "priority_score": incident.get("priority_score", 0),
         "priority_label": incident.get("priority_label", ""),
+        "checklist": json.dumps(incident.get("checklist", [])),
     }
 
     existing = connection.execute(
@@ -591,7 +603,7 @@ def save_incident(connection, incident):
                 attempts = ?, timeline = ?, status = ?, triage_recommendation = ?,
                 disposition = ?, resolution_reason = ?, last_update = ?,
                 notes = ?, history = ?, evidence = ?, summary = ?, recommendation = ?,
-                priority_score = ?, priority_label = ?
+                priority_score = ?, priority_label = ?, checklist = ?
             WHERE case_number = ?
             """,
             (
@@ -615,6 +627,7 @@ def save_incident(connection, incident):
                 payload["recommendation"],
                 payload["priority_score"],
                 payload["priority_label"],
+                payload["checklist"],
                 existing["case_number"],
             ),
         )
@@ -625,9 +638,9 @@ def save_incident(connection, incident):
                 legacy_id, ip, user, alert_type, severity, owner, start, end, attempts,
                 timeline, status, triage_recommendation, disposition, resolution_reason,
                 last_update, notes, history, evidence, summary, recommendation,
-                priority_score, priority_label
+                priority_score, priority_label, checklist
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload["legacy_id"],
@@ -652,6 +665,7 @@ def save_incident(connection, incident):
                 payload["recommendation"],
                 payload["priority_score"],
                 payload["priority_label"],
+                payload["checklist"],
             ),
         )
         incident["id"] = f"CASE-{cursor.lastrowid:06d}"
@@ -691,6 +705,7 @@ def row_to_incident(row):
         "priority_label": row["priority_label"] or priority_label_from_score(
             row["priority_score"] or priority_score_from_severity(row["severity"])
         ),
+        "checklist": json.loads(row["checklist"] or "[]"),
     }
 
 

@@ -35,6 +35,20 @@ TRUE_POSITIVE_ALERT_TYPES = {
     "MULTI_STAGE_INTRUSION",
     "SSH_BRUTE_FORCE_COMPROMISED",
 }
+GENERIC_CHECKLIST_STEPS = [
+    "Review alert evidence",
+    "Validate affected user and host",
+    "Document analyst findings",
+]
+ALERT_CHECKLIST_STEPS = {
+    "DATA_EXFILTRATION_CONFIRMED": [
+        "Verify user legitimacy",
+        "Review executed commands",
+        "Validate destination IP",
+        "Check for repeated attempts",
+        "Confirm privilege escalation context",
+    ],
+}
 SEVERITY_RANK = {
     "LOW": 1,
     "MEDIUM": 2,
@@ -318,6 +332,31 @@ def update_disposition(incident_id, disposition):
     return persist_incident(incident)
 
 
+def mark_checklist_item_complete(incident_id, item_name):
+    incident = get_incident(incident_id)
+    if not incident:
+        return None
+
+    checklist = ensure_checklist(incident)
+    for item in checklist:
+        if item["name"] != item_name:
+            continue
+
+        if not item["complete"]:
+            item["complete"] = True
+            now = current_time()
+            incident["last_update"] = now
+            add_history(
+                incident,
+                "checklist_completed",
+                f"Completed checklist item: {item_name}",
+                now,
+            )
+        return persist_incident(incident)
+
+    return persist_incident(incident)
+
+
 def incident_status(alert, compromise):
     if alert.get("severity") == "CRITICAL" or compromise:
         return "INVESTIGATING"
@@ -428,6 +467,7 @@ def update_incident(alert, timeline, success, compromise):
             "last_update": now,
             "owner": "",
             "notes": [],
+            "checklist": default_checklist(alert["type"], {**alert, "evidence": evidence}),
             "history": []
         }
         add_history(
@@ -452,6 +492,7 @@ def update_incident(alert, timeline, success, compromise):
         inc["attempts"] = evidence.get("unique_port_count", alert["attempts"])
         inc["timeline"] = timeline
         inc["evidence"] = evidence
+        inc["checklist"] = checklist_for_updated_alert(inc, alert["type"])
         inc["summary"] = summary
         inc["recommendation"] = recommendation
         inc["priority_score"] = priority["score"]
@@ -496,6 +537,54 @@ def build_incident_recommendation(alert):
         alert["type"],
         triage_recommendation(alert),
     )
+
+
+def default_checklist(alert_type, context=None):
+    if alert_type == "DATA_EXFILTRATION_CONFIRMED":
+        return exfiltration_checklist(context or {})
+
+    return [
+        {"name": step, "complete": False}
+        for step in ALERT_CHECKLIST_STEPS.get(alert_type, GENERIC_CHECKLIST_STEPS)
+    ]
+
+
+def exfiltration_checklist(context):
+    evidence = context.get("evidence") or {}
+    steps = [
+        contextual_step("Verify user legitimacy", context.get("user")),
+        contextual_step("Review executed command", evidence.get("command") or context.get("command")),
+        contextual_step("Validate destination", evidence.get("remote_target") or context.get("remote_target")),
+        contextual_step("Check for repeated attempts", context.get("attempts")),
+        "Confirm privilege escalation context",
+    ]
+    return [{"name": step, "complete": False} for step in steps]
+
+
+def contextual_step(label, value):
+    if value in (None, "", [], {}):
+        return label
+    return f"{label}: {value}"
+
+
+def ensure_checklist(incident):
+    checklist = incident.get("checklist") or default_checklist(incident["alert_type"], incident)
+    incident["checklist"] = checklist
+    return checklist
+
+
+def checklist_for_updated_alert(incident, alert_type):
+    checklist = ensure_checklist(incident)
+    if alert_type != "DATA_EXFILTRATION_CONFIRMED":
+        return checklist
+    if any(item.get("complete") for item in checklist):
+        return checklist
+
+    exfil_steps = {item["name"] for item in default_checklist(alert_type, incident)}
+    current_steps = {item["name"] for item in checklist}
+    if current_steps == exfil_steps:
+        return checklist
+    return default_checklist(alert_type, incident)
 
 
 def compute_priority(alert):
@@ -589,6 +678,7 @@ def merge_evidence(existing, alert):
 
 
 def persist_incident(incident):
+    ensure_checklist(incident)
     incident_store.save_incident_record(incident)
     incidents[(incident["ip"], incident["user"])] = incident
     return incident

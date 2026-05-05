@@ -340,6 +340,19 @@ def add_note(case_id):
     return redirect(url_for("incident_detail", case_id=case_id))
 
 
+@app.route("/incidents/<case_id>/checklist", methods=["POST"])
+def complete_checklist_item(case_id):
+    item_name = request.form.get("item_name", "").strip()
+    if not item_name:
+        return redirect(url_for("incident_detail", case_id=case_id))
+
+    incident = incident_service.mark_checklist_item_complete(case_id, item_name)
+    if not incident:
+        abort(404)
+
+    return redirect(url_for("incident_detail", case_id=case_id))
+
+
 @app.route("/incidents/<case_id>/owner", methods=["POST"])
 def assign_owner(case_id):
     owner = request.form.get("owner", "")
@@ -486,7 +499,7 @@ def fetch_incidents(connection):
         SELECT id, legacy_id, ip, user, alert_type, severity, owner, status, attempts,
                start, end, last_update, triage_recommendation, disposition,
                resolution_reason, timeline, notes, history, evidence, summary, recommendation,
-               priority_score, priority_label
+               priority_score, priority_label, checklist
         FROM incidents
         ORDER BY
             priority_score DESC,
@@ -508,7 +521,7 @@ def fetch_incident(connection, case_id):
         SELECT id, legacy_id, ip, user, alert_type, severity, owner, status, attempts,
                start, end, last_update, triage_recommendation, disposition,
                resolution_reason, timeline, notes, history, evidence, summary, recommendation,
-               priority_score, priority_label
+               priority_score, priority_label, checklist
         FROM incidents
         WHERE id = ? OR legacy_id = ?
         """,
@@ -551,6 +564,8 @@ def incident_from_row(row):
     incident["notes"] = json.loads(incident["notes"])
     incident["history"] = json.loads(incident["history"])
     incident["evidence"] = json.loads(incident.get("evidence") or "{}")
+    incident["checklist"] = json.loads(incident.get("checklist") or "[]")
+    incident_service.ensure_checklist(incident)
     incident["summary"] = incident.get("summary") or f"{incident['alert_type']} detected for {incident['user']}"
     incident["recommendation"] = incident.get("recommendation") or incident.get("triage_recommendation") or "NEEDS_REVIEW"
     incident["priority_score"] = incident.get("priority_score") or priority_score_from_severity(incident["severity"])
