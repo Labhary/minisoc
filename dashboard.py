@@ -310,7 +310,10 @@ def incident_report(case_id):
 
 @app.route("/incidents/<case_id>/resolve", methods=["POST"])
 def resolve_incident(case_id):
-    resolution_reason = request.form.get("resolution_reason", "UNSET")
+    resolution_reason = request.form.get("resolution_reason", "").strip()
+    if not resolution_reason or resolution_reason == "UNSET":
+        abort(400)
+
     try:
         incident = incident_service.resolve_incident(
             case_id,

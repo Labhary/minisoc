@@ -63,6 +63,40 @@ font-size:12px;
 .resolve-btn{background:#16a34a;color:white;}
 .reopen-btn{background:#f59e0b;color:white;}
 .note-btn{background:#2563eb;color:white;}
+.decision-actions{
+display:flex;
+flex-wrap:wrap;
+gap:10px;
+margin-top:10px;
+}
+.decision-actions form{
+margin:0;
+}
+.decision-btn{
+background:#1f2937;
+color:white;
+border:1px solid #334155;
+margin:0;
+}
+.decision-btn.true-positive{background:#991b1b;border-color:#ef4444;}
+.decision-btn.false-positive{background:#1d4ed8;border-color:#60a5fa;}
+.decision-btn.benign-positive{background:#166534;border-color:#22c55e;}
+.decision-btn.selected{
+box-shadow:0 0 0 2px #f8fafc;
+}
+.disposition-badge{
+display:inline-block;
+padding:4px 8px;
+border-radius:999px;
+background:#334155;
+color:white;
+font-size:12px;
+font-weight:700;
+}
+.disposition-badge.true-positive{background:#991b1b;}
+.disposition-badge.false-positive{background:#1d4ed8;}
+.disposition-badge.benign-positive{background:#166534;}
+.disposition-badge.untriaged{background:#475569;}
 .report-btn{
 display:inline-block;
 padding:10px 14px;
@@ -125,7 +159,7 @@ text-transform:uppercase;
 <div><dt>Owner</dt><dd>{{ incident.owner or "Unassigned" }}</dd></div>
 <div><dt>Triage</dt><dd>{{ incident.triage_recommendation }}</dd></div>
 <div><dt>Recommendation</dt><dd>{{ incident.recommendation }}</dd></div>
-<div><dt>Disposition</dt><dd>{{ incident.disposition }}</dd></div>
+<div><dt>Disposition</dt><dd><span class="disposition-badge {{ incident.disposition|lower|replace('_','-') }}">{{ incident.disposition }}</span></dd></div>
 <div><dt>Resolution Reason</dt><dd>{{ incident.resolution_reason }}</dd></div>
 <div><dt>MITRE Tactic</dt><dd>{{ incident.mitre.tactic }}</dd></div>
 <div><dt>MITRE Technique</dt><dd>{{ incident.mitre.technique_id }} · {{ incident.mitre.technique_name }}</dd></div>
@@ -178,11 +212,6 @@ text-transform:uppercase;
 <button class="note-btn">Mark as INVESTIGATING</button>
 </form>
 
-<form method="post" action="{{ url_for('resolve_incident', case_id=incident.id) }}">
-<input type="hidden" name="resolution_reason" value="UNSET">
-<button class="resolve-btn">Mark as RESOLVED</button>
-</form>
-
 <form method="post" action="{{ url_for('assign_owner', case_id=incident.id) }}">
 <input type="text" name="owner" value="{{ incident.owner }}" placeholder="Assign owner">
 <button class="note-btn">Update Owner</button>
@@ -197,14 +226,14 @@ text-transform:uppercase;
 <button class="note-btn">Update Severity</button>
 </form>
 
+<div class="decision-actions" aria-label="Analyst decision">
+{% for disposition in ["TRUE_POSITIVE","FALSE_POSITIVE","BENIGN_POSITIVE"] %}
 <form method="post" action="{{ url_for('update_disposition', case_id=incident.id) }}">
-<select name="disposition">
-{% for disposition in ["UNTRIAGED","TRUE_POSITIVE","FALSE_POSITIVE","BENIGN_POSITIVE"] %}
-<option value="{{ disposition }}" {% if incident.disposition == disposition %}selected{% endif %}>{{ disposition }}</option>
-{% endfor %}
-</select>
-<button class="note-btn">Update Disposition</button>
+<input type="hidden" name="disposition" value="{{ disposition }}">
+<button class="decision-btn {{ disposition|lower|replace('_','-') }} {% if incident.disposition == disposition %}selected{% endif %}">Mark as {{ disposition }}</button>
 </form>
+{% endfor %}
+</div>
 
 <form method="post" action="{{ url_for('suppress_incident_pattern', case_id=incident.id) }}">
 <input type="text" name="reason" placeholder="Suppression reason">
@@ -225,12 +254,13 @@ text-transform:uppercase;
 </form>
 
 <form method="post" action="{{ url_for('resolve_incident', case_id=incident.id) }}">
-<select name="resolution_reason">
-{% for resolution_reason in ["UNSET","MALICIOUS_CONFIRMED","FALSE_POSITIVE_TUNED","AUTHORIZED_ACTIVITY","DUPLICATE_INCIDENT","MONITOR_ONLY"] %}
+<select name="resolution_reason" required>
+<option value="" {% if incident.resolution_reason == "UNSET" %}selected{% endif %} disabled>Select resolution reason</option>
+{% for resolution_reason in ["MALICIOUS_CONFIRMED","FALSE_POSITIVE_TUNED","AUTHORIZED_ACTIVITY","DUPLICATE_INCIDENT","MONITOR_ONLY"] %}
 <option value="{{ resolution_reason }}" {% if incident.resolution_reason == resolution_reason %}selected{% endif %}>{{ resolution_reason }}</option>
 {% endfor %}
 </select>
-<button class="resolve-btn">Resolve Incident</button>
+<button class="resolve-btn">Mark as RESOLVED</button>
 </form>
 
 {% if incident.status == "RESOLVED" %}

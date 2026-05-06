@@ -1565,6 +1565,7 @@ class BackendHardeningTests(unittest.TestCase):
                 f"/incidents/{created['id']}/disposition",
                 data={"disposition": "BENIGN_POSITIVE"},
             )
+            updated_detail_response = client.get(f"/incidents/{created['id']}")
             invalid_response = client.post(
                 f"/incidents/{created['id']}/disposition",
                 data={"disposition": "UNKNOWN"},
@@ -1578,13 +1579,46 @@ class BackendHardeningTests(unittest.TestCase):
         detail_html = detail_response.get_data(as_text=True)
         self.assertIn("NEEDS_REVIEW", detail_html)
         self.assertIn("UNTRIAGED", detail_html)
+        self.assertIn("Mark as TRUE_POSITIVE", detail_html)
+        self.assertIn("Mark as FALSE_POSITIVE", detail_html)
+        self.assertIn("Mark as BENIGN_POSITIVE", detail_html)
         self.assertEqual(update_response.status_code, 302)
+        updated_detail_html = updated_detail_response.get_data(as_text=True)
+        self.assertIn("disposition-badge benign-positive", updated_detail_html)
+        self.assertIn("decision-btn benign-positive selected", updated_detail_html)
         self.assertEqual(invalid_response.status_code, 400)
         self.assertEqual(invalid_resolve_response.status_code, 400)
 
         loaded = incident.get_incident(created["id"])
         self.assertEqual(loaded["disposition"], "BENIGN_POSITIVE")
         self.assertEqual(loaded["history"][-1]["action"], "disposition_changed")
+
+    def test_dashboard_resolve_requires_resolution_reason(self):
+        created = incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            missing_response = client.post(f"/incidents/{created['id']}/resolve", data={})
+            unset_response = client.post(
+                f"/incidents/{created['id']}/resolve",
+                data={"resolution_reason": "UNSET"},
+            )
+            valid_response = client.post(
+                f"/incidents/{created['id']}/resolve",
+                data={"resolution_reason": "AUTHORIZED_ACTIVITY"},
+            )
+
+        self.assertEqual(missing_response.status_code, 400)
+        self.assertEqual(unset_response.status_code, 400)
+        self.assertEqual(valid_response.status_code, 302)
+
+        loaded = incident.get_incident(created["id"])
+        self.assertEqual(loaded["status"], "RESOLVED")
+        self.assertEqual(loaded["resolution_reason"], "AUTHORIZED_ACTIVITY")
 
     def test_dashboard_bulk_actions_use_incident_lifecycle(self):
         first = incident.update_incident(
