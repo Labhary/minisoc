@@ -11,6 +11,10 @@
   --yellow: #f2c94c;
   --red: #ff6b6b;
   --orange: #f2994a;
+  --severity-critical: #ff4d4d;
+  --severity-high: #f97316;
+  --severity-medium: #facc15;
+  --severity-low: #7dd3fc;
 }
 
 * {
@@ -223,6 +227,10 @@ h2 {
   color: var(--yellow);
 }
 
+.metric.critical strong {
+  color: var(--severity-critical);
+}
+
 .metric.investigating strong {
   color: var(--red);
 }
@@ -290,6 +298,29 @@ td {
   font-size: 14px;
 }
 
+.priority-cell {
+  font-weight: 800;
+}
+
+.priority-cell span,
+.priority-cell strong {
+  display: inline-flex;
+  align-items: center;
+}
+
+.priority-cell span {
+  border: 1px solid rgba(64, 214, 255, 0.28);
+  border-radius: 6px;
+  padding: 3px 7px;
+  background: rgba(64, 214, 255, 0.08);
+  color: var(--text);
+}
+
+.priority-cell strong {
+  margin-left: 6px;
+  color: var(--cyan);
+}
+
 .selection-col {
   width: 42px;
   text-align: center;
@@ -305,27 +336,57 @@ tr:last-child td {
   border-bottom: 0;
 }
 
-.severity-critical,
-.status-investigating {
-  border-color: rgba(255, 107, 107, 0.45);
-  color: var(--red);
+.severity {
+  font-weight: 800;
+}
+
+.severity-critical {
+  color: var(--severity-critical);
 }
 
 .severity-high {
-  border-color: rgba(242, 153, 74, 0.45);
-  color: var(--orange);
+  color: var(--severity-high);
 }
 
-.severity-medium,
+.severity-medium {
+  color: var(--severity-medium);
+}
+
+.severity-low {
+  color: var(--severity-low);
+}
+
+.status-investigating {
+  color: var(--red);
+}
+
 .status-open {
-  border-color: rgba(242, 201, 76, 0.45);
   color: var(--yellow);
 }
 
-.severity-low,
 .status-resolved {
-  border-color: rgba(69, 212, 131, 0.45);
   color: var(--green);
+}
+
+.critical-row {
+  box-shadow: inset 4px 0 0 var(--severity-critical);
+  background: rgba(255, 77, 77, 0.055);
+}
+
+.chart-row[data-chart-severity="CRITICAL"] .chart-bar {
+  background: var(--severity-critical);
+}
+
+.chart-row[data-chart-severity="HIGH"] .chart-bar {
+  background: var(--severity-high);
+}
+
+.chart-row[data-chart-severity="MEDIUM"] .chart-bar {
+  background: var(--severity-medium);
+}
+
+.chart-row[data-chart-severity="LOW"] .chart-bar {
+  background: var(--severity-low);
 }
 
 .sla {
@@ -353,6 +414,11 @@ tr:last-child td {
 .sla-overdue-row {
   box-shadow: inset 3px 0 0 var(--red);
   background: rgba(255, 107, 107, 0.045);
+}
+
+.critical-row.sla-overdue-row {
+  box-shadow: inset 4px 0 0 var(--severity-critical);
+  background: rgba(255, 77, 77, 0.075);
 }
 
 .breakdown,

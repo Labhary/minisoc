@@ -1717,12 +1717,31 @@ class BackendHardeningTests(unittest.TestCase):
         payload = data_response.get_json()
 
         self.assertEqual(created["severity"], "MEDIUM")
-        self.assertIn('<td class="severity">MEDIUM</td>', html)
+        self.assertIn('<td class="severity severity-medium">MEDIUM</td>', html)
         self.assertIn('data-summary-severity="MEDIUM">1</strong>', html)
         self.assertIn('data-summary-severity="HIGH">0</strong>', html)
         self.assertEqual(payload["incidents"][0]["severity"], "MEDIUM")
         self.assertEqual(payload["severity_counts"]["MEDIUM"], 1)
         self.assertEqual(payload["severity_counts"]["HIGH"], 0)
+
+    def test_dashboard_renders_soc_visual_hierarchy_classes(self):
+        incident.update_incident(
+            self.alert("HOST_COMPROMISE_CRITICAL", "CRITICAL", ip="203.0.113.30", user="root"),
+            [{"time": "10:00:00", "event": "privilege_escalation"}],
+            success=True,
+            compromise=True,
+        )
+
+        with dashboard_app.test_client() as client:
+            response = client.get("/")
+
+        html = response.get_data(as_text=True)
+        self.assertIn("Open Incidents", html)
+        self.assertIn("Critical Incidents", html)
+        self.assertIn("Resolved Incidents", html)
+        self.assertIn("critical-row", html)
+        self.assertIn("priority-cell", html)
+        self.assertIn('<td class="severity severity-critical">CRITICAL</td>', html)
 
     def test_dashboard_data_includes_suppression_health_counts(self):
         incident.create_suppression_rule(

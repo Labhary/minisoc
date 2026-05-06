@@ -23,14 +23,14 @@
       </header>
 
       <section class="metrics">
-        <article class="metric">
-          <span>Total incidents</span>
-          <strong id="totalIncidents">{{ total_incidents }}</strong>
+        <article class="metric open">
+          <span>Open Incidents</span>
+          <strong data-metric-status="OPEN">{{ status_counts.get("OPEN",0) }}</strong>
         </article>
 
-        <article class="metric open">
-          <span>Open</span>
-          <strong data-metric-status="OPEN">{{ status_counts.get("OPEN",0) }}</strong>
+        <article class="metric critical">
+          <span>Critical Incidents</span>
+          <strong data-summary-severity="CRITICAL">{{ severity_counts.get("CRITICAL",0) }}</strong>
         </article>
 
         <article class="metric investigating">
@@ -39,8 +39,13 @@
         </article>
 
         <article class="metric resolved">
-          <span>Resolved</span>
+          <span>Resolved Incidents</span>
           <strong data-metric-status="RESOLVED">{{ status_counts.get("RESOLVED",0) }}</strong>
+        </article>
+
+        <article class="metric">
+          <span>Total incidents</span>
+          <strong id="totalIncidents">{{ total_incidents }}</strong>
         </article>
 
         <article class="metric">
@@ -169,13 +174,13 @@
 
               <tbody id="incidentRows">
                 {% for incident in incidents %}
-                <tr class="{% if incident.sla_class == 'sla-breach' %}sla-overdue-row{% endif %}">
+                <tr class="{% if incident.severity == 'CRITICAL' %}critical-row{% endif %} {% if incident.sla_class == 'sla-breach' %}sla-overdue-row{% endif %}">
                   <td class="selection-col"><input type="checkbox" class="incident-select" value="{{ incident.id }}" aria-label="Select {{ incident.id }}"></td>
                   <td><a href="{{ url_for('incident_detail', case_id=incident.id) }}">{{ incident.id }}</a></td>
                   <td>{{ incident.summary }}</td>
-                  <td>{{ incident.priority_label }} · {{ incident.priority_score }}</td>
+                  <td class="priority-cell"><span>{{ incident.priority_label }}</span><strong>{{ incident.priority_score }}</strong></td>
                   <td class="status">{{ incident.status }}</td>
-                  <td class="severity">{{ incident.severity }}</td>
+                  <td class="severity severity-{{ incident.severity|lower }}">{{ incident.severity }}</td>
                   <td class="triage">{{ incident.triage_recommendation }}</td>
                   <td>{{ incident.recommendation }}</td>
                   <td class="disposition">{{ incident.disposition }}</td>
@@ -315,9 +320,14 @@
 
       incidents.forEach(incident => {
         const row = document.createElement("tr");
-        if (incident.sla_class === "sla-breach") {
-          row.className = "sla-overdue-row";
+        const rowClasses = [];
+        if (incident.severity === "CRITICAL") {
+          rowClasses.push("critical-row");
         }
+        if (incident.sla_class === "sla-breach") {
+          rowClasses.push("sla-overdue-row");
+        }
+        row.className = rowClasses.join(" ");
 
         const selectionCell = document.createElement("td");
         selectionCell.className = "selection-col";
@@ -342,7 +352,12 @@
         row.appendChild(summaryCell);
 
         const priorityCell = document.createElement("td");
-        priorityCell.textContent = `${incident.priority_label} · ${incident.priority_score}`;
+        priorityCell.className = "priority-cell";
+        const priorityLabel = document.createElement("span");
+        const priorityScore = document.createElement("strong");
+        priorityLabel.textContent = incident.priority_label;
+        priorityScore.textContent = incident.priority_score;
+        priorityCell.append(priorityLabel, priorityScore);
         row.appendChild(priorityCell);
 
         [
@@ -361,6 +376,9 @@
         ].forEach(([className, value]) => {
           const cell = document.createElement("td");
           if (className) cell.className = className;
+          if (className === "severity") {
+            cell.classList.add(`severity-${value.toLowerCase()}`);
+          }
           cell.textContent = value;
           row.appendChild(cell);
         });
@@ -393,6 +411,7 @@
         detail.append(type, source);
 
         const severity = document.createElement("span");
+        severity.className = `severity severity-${alert.severity.toLowerCase()}`;
         severity.textContent = alert.severity;
         item.append(detail, severity);
         recentAlerts.appendChild(item);
