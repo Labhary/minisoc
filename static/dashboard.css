@@ -310,6 +310,7 @@ h2 {
 .stack {
   display: grid;
   gap: 16px;
+  align-self: start;
 }
 
 .panel {
@@ -485,6 +486,11 @@ tr:last-child td {
 .breakdown,
 .alert-list {
   padding: 12px;
+}
+
+.alert-list {
+  max-height: 420px;
+  overflow-y: auto;
 }
 
 .breakdown-row,
