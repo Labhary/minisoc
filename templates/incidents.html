@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Incident Operations · MiniSOC</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  </head>
+
+  <body>
+    <div class="app-layout">
+    {% with active_page="incidents" %}
+    {% include "_sidebar.html" %}
+    {% endwith %}
+
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">MiniSOC</p>
+          <h1>Incident Operations</h1>
+        </div>
+        <div class="status-pill">Full analyst queue · Live refresh 5s</div>
+      </header>
+
+      <section class="toolbar">
+        <input type="text" id="searchBox" placeholder="Search Case / IP / User / Owner">
+        <input type="text" id="ownerFilter" placeholder="Owner">
+        <select id="statusFilter">
+          <option value="">All Status</option>
+          <option value="OPEN">OPEN</option>
+          <option value="INVESTIGATING">INVESTIGATING</option>
+          <option value="RESOLVED">RESOLVED</option>
+        </select>
+        <select id="severityFilter">
+          <option value="">All Severity</option>
+          <option value="CRITICAL">CRITICAL</option>
+          <option value="HIGH">HIGH</option>
+          <option value="MEDIUM">MEDIUM</option>
+          <option value="LOW">LOW</option>
+        </select>
+        <select id="dispositionFilter">
+          <option value="">All Disposition</option>
+          <option value="UNTRIAGED">UNTRIAGED</option>
+          <option value="TRUE_POSITIVE">TRUE_POSITIVE</option>
+          <option value="FALSE_POSITIVE">FALSE_POSITIVE</option>
+          <option value="BENIGN_POSITIVE">BENIGN_POSITIVE</option>
+        </select>
+      </section>
+
+      <article class="panel" id="incident-queue">
+        <div class="panel-heading">
+          <h2>Incident Queue</h2>
+          <span id="incidentCount">{{ incidents|length }} visible / {{ incidents|length }} cases</span>
+        </div>
+
+        <div class="bulk-actions">
+          <input type="text" id="bulkOwner" placeholder="Owner for selected">
+          <button type="button" id="bulkAssignOwner">Assign Owner</button>
+          <button type="button" id="bulkResolve">Resolve Selected</button>
+          <button type="button" id="exportCsv">Export CSV</button>
+        </div>
+
+        {% with table_id="incidentTable", tbody_id="incidentRows", selectable=True, compact=False %}
+        {% include "_incident_table.html" %}
+        {% endwith %}
+      </article>
+    </main>
+    </div>
+
+    <script>
+    const searchBox = document.getElementById("searchBox");
+    const ownerFilter = document.getElementById("ownerFilter");
+    const statusFilter = document.getElementById("statusFilter");
+    const severityFilter = document.getElementById("severityFilter");
+    const dispositionFilter = document.getElementById("dispositionFilter");
+    const incidentRows = document.getElementById("incidentRows");
+    const incidentCount = document.getElementById("incidentCount");
+    const selectAllIncidents = document.getElementById("selectAllIncidents");
+    const bulkOwner = document.getElementById("bulkOwner");
+    const bulkAssignOwner = document.getElementById("bulkAssignOwner");
+    const bulkResolve = document.getElementById("bulkResolve");
+    const exportCsv = document.getElementById("exportCsv");
+
+    function saveFilters() {
+      localStorage.setItem("soc_search", searchBox.value);
+      localStorage.setItem("soc_owner", ownerFilter.value);
+      localStorage.setItem("soc_status", statusFilter.value);
+      localStorage.setItem("soc_severity", severityFilter.value);
+      localStorage.setItem("soc_disposition", dispositionFilter.value);
+    }
+
+    function loadFilters() {
+      searchBox.value = localStorage.getItem("soc_search") || "";
+      ownerFilter.value = localStorage.getItem("soc_owner") || "";
+      statusFilter.value = localStorage.getItem("soc_status") || "";
+      severityFilter.value = localStorage.getItem("soc_severity") || "";
+      dispositionFilter.value = localStorage.getItem("soc_disposition") || "";
+    }
+
+    function filterRows() {
+      const rows = document.querySelectorAll("#incidentTable tbody tr");
+      let visibleCount = 0;
+
+      rows.forEach(row => {
+        const text = row.innerText.toLowerCase();
+        const owner = row.querySelector(".owner").innerText.trim().toLowerCase();
+        const status = row.querySelector(".status").innerText.trim();
+        const severity = row.querySelector(".severity").innerText.trim();
+        const disposition = row.querySelector(".disposition").innerText.trim();
+        const searchMatch = text.includes(searchBox.value.toLowerCase());
+        const statusMatch = !statusFilter.value || status === statusFilter.value;
+        const severityMatch = !severityFilter.value || severity === severityFilter.value;
+        const dispositionMatch = !dispositionFilter.value || disposition === dispositionFilter.value;
+        const ownerMatch = !ownerFilter.value || owner.includes(ownerFilter.value.toLowerCase());
+        const visible = searchMatch && ownerMatch && statusMatch && severityMatch && dispositionMatch;
+        row.hidden = !visible;
+        if (visible) visibleCount += 1;
+      });
+
+      updateVisibleCount(visibleCount, rows.length);
+      syncSelectAllState();
+      saveFilters();
+    }
+
+    function updateVisibleCount(visible, total) {
+      incidentCount.textContent = `${visible} visible / ${total} cases`;
+    }
+
+    function appendIncidentCells(row, incident) {
+      const caseCell = document.createElement("td");
+      const link = document.createElement("a");
+      link.href = `/incidents/${encodeURIComponent(incident.id)}`;
+      link.textContent = incident.id;
+      caseCell.appendChild(link);
+      row.appendChild(caseCell);
+
+      const summaryCell = document.createElement("td");
+      summaryCell.textContent = incident.summary || "";
+      row.appendChild(summaryCell);
+
+      const priorityCell = document.createElement("td");
+      priorityCell.className = "priority-cell";
+      const priorityLabel = document.createElement("span");
+      const priorityScore = document.createElement("strong");
+      priorityLabel.textContent = incident.priority_label;
+      priorityScore.textContent = incident.priority_score;
+      priorityCell.append(priorityLabel, priorityScore);
+      row.appendChild(priorityCell);
+
+      [
+        ["status", incident.status],
+        ["severity", incident.severity],
+        ["triage", incident.triage_recommendation],
+        ["", incident.recommendation || incident.triage_recommendation],
+        ["disposition", incident.disposition],
+        ["owner", incident.owner || "Unassigned"],
+        ["", incident.alert_type],
+        ["", `${incident.mitre.technique_id} · ${incident.mitre.technique_name}`],
+        ["user", incident.user],
+        ["ip", incident.ip],
+        ["", incident.recurrence.seen_before ? "Repeat" : "New"],
+        ["", incident.watchlist.label],
+      ].forEach(([className, value]) => {
+        const cell = document.createElement("td");
+        if (className) cell.className = className;
+        if (className === "severity") {
+          cell.classList.add(`severity-${value.toLowerCase()}`);
+        }
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+
+      const slaCell = document.createElement("td");
+      slaCell.className = `sla ${incident.sla_class}`;
+      slaCell.textContent = incident.age_label;
+      row.appendChild(slaCell);
+
+      const updatedCell = document.createElement("td");
+      updatedCell.textContent = incident.last_update;
+      row.appendChild(updatedCell);
+    }
+
+    function renderIncidents(incidents, selectedIds = new Set()) {
+      incidentRows.replaceChildren();
+      incidents.forEach(incident => {
+        const row = document.createElement("tr");
+        const rowClasses = [];
+        if (incident.severity === "CRITICAL") rowClasses.push("critical-row");
+        if (incident.sla_class === "sla-breach") rowClasses.push("sla-overdue-row");
+        row.className = rowClasses.join(" ");
+
+        const selectionCell = document.createElement("td");
+        selectionCell.className = "selection-col";
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.className = "incident-select";
+        checkbox.value = incident.id;
+        checkbox.checked = selectedIds.has(incident.id);
+        checkbox.setAttribute("aria-label", `Select ${incident.id}`);
+        selectionCell.appendChild(checkbox);
+        row.appendChild(selectionCell);
+
+        appendIncidentCells(row, incident);
+        incidentRows.appendChild(row);
+      });
+    }
+
+    async function refreshDashboard() {
+      try {
+        const response = await fetch("{{ url_for('dashboard_data') }}", {
+          headers: {"Accept": "application/json"}
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        const selectedIds = selectedIncidentIdSet();
+        renderIncidents(data.incidents, selectedIds);
+        filterRows();
+      } catch (error) {
+        console.warn("Dashboard refresh failed", error);
+      }
+    }
+
+    function selectedIncidentIds() {
+      return Array.from(document.querySelectorAll(".incident-select:checked"))
+        .map(checkbox => checkbox.value);
+    }
+
+    function selectedIncidentIdSet() {
+      return new Set(selectedIncidentIds());
+    }
+
+    function visibleIncidentCheckboxes() {
+      return Array.from(document.querySelectorAll("#incidentTable tbody tr"))
+        .filter(row => !row.hidden)
+        .map(row => row.querySelector(".incident-select"));
+    }
+
+    function syncSelectAllState() {
+      const visible = visibleIncidentCheckboxes();
+      const checked = visible.filter(checkbox => checkbox.checked);
+      selectAllIncidents.checked = visible.length > 0 && checked.length === visible.length;
+      selectAllIncidents.indeterminate = checked.length > 0 && checked.length < visible.length;
+    }
+
+    async function postBulkAction(url, extraFields = {}) {
+      const selected = selectedIncidentIds();
+      if (!selected.length) return;
+      const formData = new URLSearchParams();
+      selected.forEach(id => formData.append("incident_ids", id));
+      Object.entries(extraFields).forEach(([key, value]) => {
+        formData.append(key, value);
+      });
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {"Content-Type": "application/x-www-form-urlencoded"},
+        body: formData.toString()
+      });
+      if (response.ok) await refreshDashboard();
+    }
+
+    function visibleCsvRows() {
+      const headers = ["Case", "Summary", "Priority", "Status", "Severity", "Triage", "Recommendation", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"];
+      const rows = Array.from(document.querySelectorAll("#incidentTable tbody tr"))
+        .filter(row => !row.hidden)
+        .map(row => Array.from(row.cells).slice(1).map(cell => cell.innerText.trim()));
+      return [headers, ...rows];
+    }
+
+    function csvEscape(value) {
+      return `"${String(value).replaceAll('"', '""')}"`;
+    }
+
+    function exportVisibleCsv() {
+      const csv = visibleCsvRows()
+        .map(row => row.map(csvEscape).join(","))
+        .join("\n");
+      const blob = new Blob([csv], {type: "text/csv;charset=utf-8"});
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "minisoc-visible-incidents.csv";
+      link.click();
+      URL.revokeObjectURL(link.href);
+    }
+
+    searchBox.addEventListener("input", filterRows);
+    ownerFilter.addEventListener("input", filterRows);
+    statusFilter.addEventListener("change", filterRows);
+    severityFilter.addEventListener("change", filterRows);
+    dispositionFilter.addEventListener("change", filterRows);
+    incidentRows.addEventListener("change", event => {
+      if (event.target.classList.contains("incident-select")) syncSelectAllState();
+    });
+    selectAllIncidents.addEventListener("change", () => {
+      visibleIncidentCheckboxes().forEach(checkbox => {
+        checkbox.checked = selectAllIncidents.checked;
+      });
+      syncSelectAllState();
+    });
+    bulkAssignOwner.addEventListener("click", () => {
+      postBulkAction("{{ url_for('bulk_assign_owner') }}", {owner: bulkOwner.value});
+    });
+    bulkResolve.addEventListener("click", () => {
+      postBulkAction("{{ url_for('bulk_resolve_incidents') }}");
+    });
+    exportCsv.addEventListener("click", exportVisibleCsv);
+
+    loadFilters();
+    filterRows();
+    setInterval(refreshDashboard, 5000);
+    </script>
+  </body>
+</html>

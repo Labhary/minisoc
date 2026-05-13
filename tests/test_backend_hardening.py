@@ -56,6 +56,15 @@ class BackendHardeningTests(unittest.TestCase):
             (LOG_FILE, UFW_LOG_FILE, AUDIT_LOG_FILE),
         )
 
+    def test_demo_data_seeder_imports_and_exposes_plan(self):
+        from scripts import seed_demo_data
+
+        plan = seed_demo_data.build_demo_plan()
+
+        self.assertEqual(plan["incidents"], 24)
+        self.assertEqual(plan["suppressed_alerts"], 3)
+        self.assertIn("analyst.juan", plan["owners"])
+
     def test_severity_ranking(self):
         self.assertEqual(incident.highest_severity("LOW", "CRITICAL"), "CRITICAL")
         self.assertEqual(incident.highest_severity("HIGH", "MEDIUM"), "HIGH")
@@ -981,7 +990,7 @@ class BackendHardeningTests(unittest.TestCase):
         )
 
         with dashboard_app.test_client() as client:
-            page_response = client.get("/")
+            page_response = client.get("/incidents")
             data_response = client.get("/dashboard/data")
 
         html = page_response.get_data(as_text=True)
@@ -1229,7 +1238,7 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(watchlist["label"], "User: analyst")
         self.assertEqual(watchlist["matches"][0]["reason"], "Repeated target")
 
-    def test_dashboard_renders_watchlist_signal(self):
+    def test_incidents_page_renders_watchlist_signal(self):
         incident.create_watchlist_entry("IP", "203.0.113.10", reason="Priority source")
         incident.update_incident(
             self.alert("SSH_BRUTE_FORCE", "HIGH", ip="203.0.113.10", user="analyst"),
@@ -1239,7 +1248,7 @@ class BackendHardeningTests(unittest.TestCase):
         )
 
         with dashboard_app.test_client() as client:
-            response = client.get("/")
+            response = client.get("/incidents")
 
         html = response.get_data(as_text=True)
         self.assertEqual(response.status_code, 200)
@@ -1384,7 +1393,7 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertEqual(watchlist["label"], "Clear")
         self.assertEqual(watchlist["matches"], [])
 
-    def test_dashboard_renders_recurrence_signal(self):
+    def test_incidents_page_renders_recurrence_signal(self):
         incident.update_incident(
             self.alert("SSH_BRUTE_FORCE", "HIGH", ip="203.0.113.10", user="analyst"),
             [{"time": "10:00:00", "event": "failed_login"}],
@@ -1399,7 +1408,7 @@ class BackendHardeningTests(unittest.TestCase):
         )
 
         with dashboard_app.test_client() as client:
-            response = client.get("/")
+            response = client.get("/incidents")
 
         html = response.get_data(as_text=True)
         self.assertEqual(response.status_code, 200)
@@ -1843,7 +1852,7 @@ class BackendHardeningTests(unittest.TestCase):
             html.index(f">{untriaged_high['id']}</a>"),
         )
 
-    def test_dashboard_disposition_column_and_filter_are_rendered(self):
+    def test_incidents_page_disposition_column_and_filter_are_rendered(self):
         created = incident.update_incident(
             self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
             [{"time": "10:00:00", "event": "success_login"}],
@@ -1853,7 +1862,7 @@ class BackendHardeningTests(unittest.TestCase):
         incident.update_disposition(created["id"], "FALSE_POSITIVE")
 
         with dashboard_app.test_client() as client:
-            response = client.get("/")
+            response = client.get("/incidents")
 
         html = response.get_data(as_text=True)
         self.assertEqual(response.status_code, 200)
@@ -1878,7 +1887,7 @@ class BackendHardeningTests(unittest.TestCase):
             1,
         )
 
-    def test_dashboard_page_has_owner_filter_charts_and_live_refresh(self):
+    def test_dashboard_page_has_overview_preview_and_live_refresh(self):
         incident.update_incident(
             self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
             [{"time": "10:00:00", "event": "success_login"}],
@@ -1891,9 +1900,30 @@ class BackendHardeningTests(unittest.TestCase):
 
         html = response.get_data(as_text=True)
         self.assertEqual(response.status_code, 200)
-        self.assertIn('id="ownerFilter"', html)
         self.assertIn('id="severityChart"', html)
         self.assertIn('id="statusChart"', html)
+        self.assertIn('id="previewIncidentRows"', html)
+        self.assertIn("Priority Incident Preview", html)
+        self.assertIn("View Full Queue", html)
+        self.assertIn('href="/incidents"', html)
+        self.assertNotIn('id="bulkAssignOwner"', html)
+        self.assertIn("setInterval(refreshDashboard, 5000)", html)
+        self.assertNotIn('http-equiv="refresh"', html)
+
+    def test_incidents_page_has_owner_filter_bulk_actions_and_live_refresh(self):
+        incident.update_incident(
+            self.alert("SUSPICIOUS_LOGIN_NEW_IP", "MEDIUM"),
+            [{"time": "10:00:00", "event": "success_login"}],
+            success=True,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            response = client.get("/incidents")
+
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('id="ownerFilter"', html)
         self.assertIn('id="dispositionFilter"', html)
         self.assertIn('id="incidentRows"', html)
         self.assertIn('id="selectAllIncidents"', html)
@@ -2573,6 +2603,7 @@ class BackendHardeningTests(unittest.TestCase):
 
         with dashboard_app.test_client() as client:
             dashboard_response = client.get("/")
+            incidents_response = client.get("/incidents")
             detail_response = client.get(f"/incidents/{created['id']}")
 
         expected_summary = "socuser executed SSH to 192.168.56.102"
@@ -2580,15 +2611,18 @@ class BackendHardeningTests(unittest.TestCase):
             "Investigate source host, verify if SSH activity is authorized, isolate system if suspicious."
         )
         dashboard_html = dashboard_response.get_data(as_text=True)
+        incidents_html = incidents_response.get_data(as_text=True)
         detail_html = detail_response.get_data(as_text=True)
         self.assertEqual(created["summary"], expected_summary)
         self.assertEqual(created["triage_recommendation"], "NEEDS_REVIEW")
         self.assertEqual(created["recommendation"], expected_recommendation)
         self.assertEqual(dashboard_response.status_code, 200)
+        self.assertEqual(incidents_response.status_code, 200)
         self.assertEqual(detail_response.status_code, 200)
         self.assertIn(expected_summary, dashboard_html)
+        self.assertIn(expected_summary, incidents_html)
         self.assertIn(expected_summary, detail_html)
-        self.assertIn(expected_recommendation, dashboard_html)
+        self.assertIn(expected_recommendation, incidents_html)
         self.assertIn(expected_recommendation, detail_html)
 
     def test_live_audit_pair_with_named_auid_emits_lateral_movement(self):

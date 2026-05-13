@@ -20,6 +20,21 @@
 <div class="status-pill">{{ entries|length }} entries</div>
 </header>
 
+<section class="summary-metrics">
+<article class="summary-card">
+<span>Total Events</span>
+<strong>{{ summary.total }}</strong>
+</article>
+<article class="summary-card">
+<span>Created Events</span>
+<strong>{{ summary.created }}</strong>
+</article>
+<article class="summary-card">
+<span>Deleted Events</span>
+<strong>{{ summary.deleted }}</strong>
+</article>
+</section>
+
 <section class="grid">
 <article class="panel">
 <div class="panel-heading">

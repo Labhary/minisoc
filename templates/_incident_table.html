@@ -1,0 +1,62 @@
+<div class="table-wrap">
+  <table id="{{ table_id }}">
+    <thead>
+      <tr>
+        {% if selectable %}
+        <th class="selection-col"><input type="checkbox" id="selectAllIncidents" aria-label="Select all incidents"></th>
+        {% endif %}
+        <th>Case</th>
+        <th>Summary</th>
+        <th>Priority</th>
+        <th>Status</th>
+        <th>Severity</th>
+        {% if not compact %}
+        <th>Triage</th>
+        <th>Recommendation</th>
+        <th>Disposition</th>
+        {% endif %}
+        <th>Owner</th>
+        <th>Alert</th>
+        {% if not compact %}
+        <th>MITRE</th>
+        <th>User</th>
+        <th>IP</th>
+        <th>Seen</th>
+        <th>Watchlist</th>
+        <th>SLA</th>
+        {% endif %}
+        <th>Updated</th>
+      </tr>
+    </thead>
+    <tbody id="{{ tbody_id }}">
+      {% for incident in incidents %}
+      <tr class="{% if incident.severity == 'CRITICAL' %}critical-row{% endif %} {% if incident.sla_class == 'sla-breach' %}sla-overdue-row{% endif %}">
+        {% if selectable %}
+        <td class="selection-col"><input type="checkbox" class="incident-select" value="{{ incident.id }}" aria-label="Select {{ incident.id }}"></td>
+        {% endif %}
+        <td><a href="{{ url_for('incident_detail', case_id=incident.id) }}">{{ incident.id }}</a></td>
+        <td>{{ incident.summary }}</td>
+        <td class="priority-cell"><span>{{ incident.priority_label }}</span><strong>{{ incident.priority_score }}</strong></td>
+        <td class="status">{{ incident.status }}</td>
+        <td class="severity severity-{{ incident.severity|lower }}">{{ incident.severity }}</td>
+        {% if not compact %}
+        <td class="triage">{{ incident.triage_recommendation }}</td>
+        <td>{{ incident.recommendation }}</td>
+        <td class="disposition">{{ incident.disposition }}</td>
+        {% endif %}
+        <td class="owner">{{ incident.owner or "Unassigned" }}</td>
+        <td>{{ incident.alert_type }}</td>
+        {% if not compact %}
+        <td>{{ incident.mitre.technique_id }} · {{ incident.mitre.technique_name }}</td>
+        <td class="user">{{ incident.user }}</td>
+        <td class="ip">{{ incident.ip }}</td>
+        <td>{{ "Repeat" if incident.recurrence.seen_before else "New" }}</td>
+        <td>{{ incident.watchlist.label }}</td>
+        <td class="sla {{ incident.sla_class }}">{{ incident.age_label }}</td>
+        {% endif %}
+        <td>{{ incident.last_update }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

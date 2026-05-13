@@ -20,6 +20,21 @@
 <div class="status-pill">{{ alerts|length }} entries</div>
 </header>
 
+<section class="summary-metrics">
+<article class="summary-card">
+<span>Total Suppressed</span>
+<strong>{{ summary.total }}</strong>
+</article>
+<article class="summary-card">
+<span>Critical / High</span>
+<strong>{{ summary.critical_high }}</strong>
+</article>
+<article class="summary-card">
+<span>Top Alert Type</span>
+<strong>{{ summary.top_type }}</strong>
+</article>
+</section>
+
 <section class="grid">
 <article class="panel">
 <div class="panel-heading">

@@ -5,7 +5,7 @@
   </div>
   <nav class="soc-nav">
     <a class="{% if active_page == 'dashboard' %}active{% endif %}" href="{{ url_for('index') }}">Dashboard</a>
-    <a class="{% if active_page == 'incidents' %}active{% endif %}" href="{{ url_for('index') }}#incident-queue">Incidents</a>
+    <a class="{% if active_page == 'incidents' %}active{% endif %}" href="{{ url_for('incidents_page') }}">Incidents</a>
     <a class="{% if active_page == 'validation' %}active{% endif %}" href="{{ url_for('validation_matrix') }}">Validation Matrix</a>
     <a class="{% if active_page == 'watchlist' %}active{% endif %}" href="{{ url_for('watchlist_management') }}">Watchlist</a>
     <a class="{% if active_page == 'suppression' %}active{% endif %}" href="{{ url_for('suppression_rules') }}">Suppression Rules</a>

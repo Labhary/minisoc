@@ -66,36 +66,6 @@
         </article>
       </section>
 
-      <!-- Search + Filters -->
-      <section class="toolbar">
-        <input type="text" id="searchBox" placeholder="Search Case / IP / User / Owner">
-
-        <input type="text" id="ownerFilter" placeholder="Owner">
-
-        <select id="statusFilter">
-          <option value="">All Status</option>
-          <option value="OPEN">OPEN</option>
-          <option value="INVESTIGATING">INVESTIGATING</option>
-          <option value="RESOLVED">RESOLVED</option>
-        </select>
-
-        <select id="severityFilter">
-          <option value="">All Severity</option>
-          <option value="CRITICAL">CRITICAL</option>
-          <option value="HIGH">HIGH</option>
-          <option value="MEDIUM">MEDIUM</option>
-          <option value="LOW">LOW</option>
-        </select>
-
-        <select id="dispositionFilter">
-          <option value="">All Disposition</option>
-          <option value="UNTRIAGED">UNTRIAGED</option>
-          <option value="TRUE_POSITIVE">TRUE_POSITIVE</option>
-          <option value="FALSE_POSITIVE">FALSE_POSITIVE</option>
-          <option value="BENIGN_POSITIVE">BENIGN_POSITIVE</option>
-        </select>
-      </section>
-
       <section class="chart-grid">
         <article class="panel">
           <div class="panel-heading">
@@ -134,72 +104,67 @@
         </article>
       </section>
 
-      <section class="grid" id="incident-queue">
+      <section class="ops-widget-grid">
+        <article class="panel ops-widget">
+          <div class="panel-heading">
+            <h2>Top Active Threats</h2>
+          </div>
+          <div class="rank-list" data-widget="top-threats">
+            {% for alert_type, count in dashboard_widgets.top_threats %}
+            <div class="rank-row">
+              <span>{{ alert_type }}</span>
+              <strong>{{ count }}</strong>
+            </div>
+            {% else %}
+            <div class="empty-state">No active threats.</div>
+            {% endfor %}
+          </div>
+        </article>
+
+        <article class="panel ops-widget">
+          <div class="panel-heading">
+            <h2>Analyst Workload</h2>
+          </div>
+          <div class="rank-list" data-widget="analyst-workload">
+            {% for owner, count in dashboard_widgets.analyst_workload %}
+            <div class="rank-row">
+              <span>{{ owner }}</span>
+              <strong>{{ count }}</strong>
+            </div>
+            {% else %}
+            <div class="empty-state">No assigned active cases.</div>
+            {% endfor %}
+          </div>
+        </article>
+
+        <article class="panel ops-widget">
+          <div class="panel-heading">
+            <h2>Disposition Breakdown</h2>
+          </div>
+          <div class="rank-list" data-widget="dispositions">
+            {% for disposition, count in dashboard_widgets.dispositions %}
+            <div class="rank-row">
+              <span>{{ disposition }}</span>
+              <strong>{{ count }}</strong>
+            </div>
+            {% else %}
+            <div class="empty-state">No dispositions yet.</div>
+            {% endfor %}
+          </div>
+        </article>
+      </section>
+
+      <section class="grid">
 
         <article class="panel">
           <div class="panel-heading">
-            <h2>Incident Queue</h2>
-            <span id="incidentCount">{{ incidents|length }} visible / {{ incidents|length }} cases</span>
+            <h2>Priority Incident Preview</h2>
+            <a class="panel-link" href="{{ url_for('incidents_page') }}">View Full Queue</a>
           </div>
 
-          <div class="bulk-actions">
-            <input type="text" id="bulkOwner" placeholder="Owner for selected">
-            <button type="button" id="bulkAssignOwner">Assign Owner</button>
-            <button type="button" id="bulkResolve">Resolve Selected</button>
-            <button type="button" id="exportCsv">Export CSV</button>
-          </div>
-
-          <div class="table-wrap">
-            <table id="incidentTable">
-              <thead>
-                <tr>
-                  <th class="selection-col"><input type="checkbox" id="selectAllIncidents" aria-label="Select all incidents"></th>
-                  <th>Case</th>
-                  <th>Summary</th>
-                  <th>Priority</th>
-                  <th>Status</th>
-                  <th>Severity</th>
-                  <th>Triage</th>
-                  <th>Recommendation</th>
-                  <th>Disposition</th>
-                  <th>Owner</th>
-                  <th>Alert</th>
-                  <th>MITRE</th>
-                  <th>User</th>
-                  <th>IP</th>
-                  <th>Seen</th>
-                  <th>Watchlist</th>
-                  <th>SLA</th>
-                  <th>Updated</th>
-                </tr>
-              </thead>
-
-              <tbody id="incidentRows">
-                {% for incident in incidents %}
-                <tr class="{% if incident.severity == 'CRITICAL' %}critical-row{% endif %} {% if incident.sla_class == 'sla-breach' %}sla-overdue-row{% endif %}">
-                  <td class="selection-col"><input type="checkbox" class="incident-select" value="{{ incident.id }}" aria-label="Select {{ incident.id }}"></td>
-                  <td><a href="{{ url_for('incident_detail', case_id=incident.id) }}">{{ incident.id }}</a></td>
-                  <td>{{ incident.summary }}</td>
-                  <td class="priority-cell"><span>{{ incident.priority_label }}</span><strong>{{ incident.priority_score }}</strong></td>
-                  <td class="status">{{ incident.status }}</td>
-                  <td class="severity severity-{{ incident.severity|lower }}">{{ incident.severity }}</td>
-                  <td class="triage">{{ incident.triage_recommendation }}</td>
-                  <td>{{ incident.recommendation }}</td>
-                  <td class="disposition">{{ incident.disposition }}</td>
-                  <td class="owner">{{ incident.owner or "Unassigned" }}</td>
-                  <td>{{ incident.alert_type }}</td>
-                  <td>{{ incident.mitre.technique_id }} · {{ incident.mitre.technique_name }}</td>
-                  <td class="user">{{ incident.user }}</td>
-                  <td class="ip">{{ incident.ip }}</td>
-                  <td>{{ "Repeat" if incident.recurrence.seen_before else "New" }}</td>
-                  <td>{{ incident.watchlist.label }}</td>
-                  <td class="sla {{ incident.sla_class }}">{{ incident.age_label }}</td>
-                  <td>{{ incident.last_update }}</td>
-                </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
+          {% with incidents=preview_incidents, table_id="previewIncidentTable", tbody_id="previewIncidentRows", selectable=False, compact=True %}
+          {% include "_incident_table.html" %}
+          {% endwith %}
         </article>
 
         <aside class="stack">
@@ -244,104 +209,21 @@
     </div>
 
     <script>
-    const searchBox = document.getElementById("searchBox");
-    const ownerFilter = document.getElementById("ownerFilter");
-    const statusFilter = document.getElementById("statusFilter");
-    const severityFilter = document.getElementById("severityFilter");
-    const dispositionFilter = document.getElementById("dispositionFilter");
-    const incidentRows = document.getElementById("incidentRows");
+    const previewIncidentRows = document.getElementById("previewIncidentRows");
     const recentAlerts = document.getElementById("recentAlerts");
     const totalIncidents = document.getElementById("totalIncidents");
     const activeSuppressionRules = document.getElementById("activeSuppressionRules");
     const expiredSuppressionRules = document.getElementById("expiredSuppressionRules");
     const suppressedAlertsCount = document.getElementById("suppressedAlertsCount");
-    const incidentCount = document.getElementById("incidentCount");
-    const selectAllIncidents = document.getElementById("selectAllIncidents");
-    const bulkOwner = document.getElementById("bulkOwner");
-    const bulkAssignOwner = document.getElementById("bulkAssignOwner");
-    const bulkResolve = document.getElementById("bulkResolve");
-    const exportCsv = document.getElementById("exportCsv");
 
-    function saveFilters() {
-      localStorage.setItem("soc_search", searchBox.value);
-      localStorage.setItem("soc_owner", ownerFilter.value);
-      localStorage.setItem("soc_status", statusFilter.value);
-      localStorage.setItem("soc_severity", severityFilter.value);
-      localStorage.setItem("soc_disposition", dispositionFilter.value);
-    }
-
-    function loadFilters() {
-      searchBox.value = localStorage.getItem("soc_search") || "";
-      ownerFilter.value = localStorage.getItem("soc_owner") || "";
-      statusFilter.value = localStorage.getItem("soc_status") || "";
-      severityFilter.value = localStorage.getItem("soc_severity") || "";
-      dispositionFilter.value = localStorage.getItem("soc_disposition") || "";
-    }
-
-    function filterRows() {
-      const rows = document.querySelectorAll("#incidentTable tbody tr");
-      let visibleCount = 0;
-
-      rows.forEach(row => {
-        const text = row.innerText.toLowerCase();
-        const owner = row.querySelector(".owner").innerText.trim().toLowerCase();
-        const status = row.querySelector(".status").innerText.trim();
-        const severity = row.querySelector(".severity").innerText.trim();
-        const disposition = row.querySelector(".disposition").innerText.trim();
-
-        const searchMatch =
-          text.includes(searchBox.value.toLowerCase());
-
-        const statusMatch =
-          !statusFilter.value || status === statusFilter.value;
-
-        const severityMatch =
-          !severityFilter.value || severity === severityFilter.value;
-
-        const dispositionMatch =
-          !dispositionFilter.value || disposition === dispositionFilter.value;
-
-        const ownerMatch =
-          !ownerFilter.value || owner.includes(ownerFilter.value.toLowerCase());
-
-        const visible = searchMatch && ownerMatch && statusMatch && severityMatch && dispositionMatch;
-        row.hidden = !visible;
-        if (visible) visibleCount += 1;
-      });
-
-      updateVisibleCount(visibleCount, rows.length);
-      syncSelectAllState();
-      saveFilters();
-    }
-
-    function updateVisibleCount(visible, total) {
-      incidentCount.textContent = `${visible} visible / ${total} cases`;
-    }
-
-    function renderIncidents(incidents, selectedIds = new Set()) {
-      incidentRows.replaceChildren();
-
+    function renderPreviewIncidents(incidents) {
+      previewIncidentRows.replaceChildren();
       incidents.forEach(incident => {
         const row = document.createElement("tr");
         const rowClasses = [];
-        if (incident.severity === "CRITICAL") {
-          rowClasses.push("critical-row");
-        }
-        if (incident.sla_class === "sla-breach") {
-          rowClasses.push("sla-overdue-row");
-        }
+        if (incident.severity === "CRITICAL") rowClasses.push("critical-row");
+        if (incident.sla_class === "sla-breach") rowClasses.push("sla-overdue-row");
         row.className = rowClasses.join(" ");
-
-        const selectionCell = document.createElement("td");
-        selectionCell.className = "selection-col";
-        const checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.className = "incident-select";
-        checkbox.value = incident.id;
-        checkbox.checked = selectedIds.has(incident.id);
-        checkbox.setAttribute("aria-label", `Select ${incident.id}`);
-        selectionCell.appendChild(checkbox);
-        row.appendChild(selectionCell);
 
         const caseCell = document.createElement("td");
         const link = document.createElement("a");
@@ -366,16 +248,8 @@
         [
           ["status", incident.status],
           ["severity", incident.severity],
-          ["triage", incident.triage_recommendation],
-          ["", incident.recommendation || incident.triage_recommendation],
-          ["disposition", incident.disposition],
           ["owner", incident.owner || "Unassigned"],
           ["", incident.alert_type],
-          ["", `${incident.mitre.technique_id} · ${incident.mitre.technique_name}`],
-          ["user", incident.user],
-          ["ip", incident.ip],
-          ["", incident.recurrence.seen_before ? "Repeat" : "New"],
-          ["", incident.watchlist.label],
         ].forEach(([className, value]) => {
           const cell = document.createElement("td");
           if (className) cell.className = className;
@@ -386,16 +260,11 @@
           row.appendChild(cell);
         });
 
-        const slaCell = document.createElement("td");
-        slaCell.className = `sla ${incident.sla_class}`;
-        slaCell.textContent = incident.age_label;
-        row.appendChild(slaCell);
-
         const updatedCell = document.createElement("td");
         updatedCell.textContent = incident.last_update;
         row.appendChild(updatedCell);
 
-        incidentRows.appendChild(row);
+        previewIncidentRows.appendChild(row);
       });
     }
 
@@ -446,6 +315,34 @@
       });
     }
 
+    function renderRankList(selector, items, emptyText) {
+      const list = document.querySelector(selector);
+      list.replaceChildren();
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty-state";
+        empty.textContent = emptyText;
+        list.appendChild(empty);
+        return;
+      }
+      items.forEach(([label, count]) => {
+        const row = document.createElement("div");
+        row.className = "rank-row";
+        const name = document.createElement("span");
+        const value = document.createElement("strong");
+        name.textContent = label;
+        value.textContent = count;
+        row.append(name, value);
+        list.appendChild(row);
+      });
+    }
+
+    function updateWidgets(widgets) {
+      renderRankList("[data-widget='top-threats']", widgets.top_threats, "No active threats.");
+      renderRankList("[data-widget='analyst-workload']", widgets.analyst_workload, "No assigned active cases.");
+      renderRankList("[data-widget='dispositions']", widgets.dispositions, "No dispositions yet.");
+    }
+
     async function refreshDashboard() {
       try {
         const response = await fetch("{{ url_for('dashboard_data') }}", {
@@ -454,111 +351,17 @@
         if (!response.ok) return;
 
         const data = await response.json();
-        const selectedIds = selectedIncidentIdSet();
-        renderIncidents(data.incidents, selectedIds);
+        renderPreviewIncidents(data.incidents.slice(0, 8));
         renderRecentAlerts(data.recent_alerts);
         updateCounts(data);
+        updateWidgets(data.dashboard_widgets);
         updateChart("[data-chart-severity]", "severity", data.severity_counts, data.total_incidents);
         updateChart("[data-chart-status]", "status", data.status_counts, data.total_incidents);
-        filterRows();
       } catch (error) {
         console.warn("Dashboard refresh failed", error);
       }
     }
 
-    function selectedIncidentIds() {
-      return Array.from(document.querySelectorAll(".incident-select:checked"))
-        .map(checkbox => checkbox.value);
-    }
-
-    function selectedIncidentIdSet() {
-      return new Set(selectedIncidentIds());
-    }
-
-    function visibleIncidentCheckboxes() {
-      return Array.from(document.querySelectorAll("#incidentTable tbody tr"))
-        .filter(row => !row.hidden)
-        .map(row => row.querySelector(".incident-select"));
-    }
-
-    function syncSelectAllState() {
-      const visible = visibleIncidentCheckboxes();
-      const checked = visible.filter(checkbox => checkbox.checked);
-      selectAllIncidents.checked = visible.length > 0 && checked.length === visible.length;
-      selectAllIncidents.indeterminate = checked.length > 0 && checked.length < visible.length;
-    }
-
-    async function postBulkAction(url, extraFields = {}) {
-      const selected = selectedIncidentIds();
-      if (!selected.length) return;
-
-      const formData = new URLSearchParams();
-      selected.forEach(id => formData.append("incident_ids", id));
-      Object.entries(extraFields).forEach(([key, value]) => {
-        formData.append(key, value);
-      });
-
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {"Content-Type": "application/x-www-form-urlencoded"},
-        body: formData.toString()
-      });
-
-      if (response.ok) {
-        await refreshDashboard();
-      }
-    }
-
-    function visibleCsvRows() {
-      const headers = ["Case", "Summary", "Priority", "Status", "Severity", "Triage", "Recommendation", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"];
-      const rows = Array.from(document.querySelectorAll("#incidentTable tbody tr"))
-        .filter(row => !row.hidden)
-        .map(row => Array.from(row.cells).slice(1).map(cell => cell.innerText.trim()));
-      return [headers, ...rows];
-    }
-
-    function csvEscape(value) {
-      return `"${String(value).replaceAll('"', '""')}"`;
-    }
-
-    function exportVisibleCsv() {
-      const csv = visibleCsvRows()
-        .map(row => row.map(csvEscape).join(","))
-        .join("\n");
-      const blob = new Blob([csv], {type: "text/csv;charset=utf-8"});
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = "minisoc-visible-incidents.csv";
-      link.click();
-      URL.revokeObjectURL(link.href);
-    }
-
-    searchBox.addEventListener("input", filterRows);
-    ownerFilter.addEventListener("input", filterRows);
-    statusFilter.addEventListener("change", filterRows);
-    severityFilter.addEventListener("change", filterRows);
-    dispositionFilter.addEventListener("change", filterRows);
-    incidentRows.addEventListener("change", event => {
-      if (event.target.classList.contains("incident-select")) {
-        syncSelectAllState();
-      }
-    });
-    selectAllIncidents.addEventListener("change", () => {
-      visibleIncidentCheckboxes().forEach(checkbox => {
-        checkbox.checked = selectAllIncidents.checked;
-      });
-      syncSelectAllState();
-    });
-    bulkAssignOwner.addEventListener("click", () => {
-      postBulkAction("{{ url_for('bulk_assign_owner') }}", {owner: bulkOwner.value});
-    });
-    bulkResolve.addEventListener("click", () => {
-      postBulkAction("{{ url_for('bulk_resolve_incidents') }}");
-    });
-    exportCsv.addEventListener("click", exportVisibleCsv);
-
-    loadFilters();
-    filterRows();
     setInterval(refreshDashboard, 5000);
 </script>
 

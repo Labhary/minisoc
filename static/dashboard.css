@@ -219,6 +219,77 @@ h2 {
   margin-bottom: 16px;
 }
 
+.ops-widget-grid,
+.summary-metrics {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.ops-widget-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.summary-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.summary-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px 18px;
+  background: var(--panel);
+}
+
+.summary-card span {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.summary-card strong {
+  display: block;
+  margin-top: 8px;
+  font-size: 28px;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.rank-list {
+  display: grid;
+  gap: 0;
+  padding: 8px 12px;
+}
+
+.rank-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 6px;
+}
+
+.rank-row:last-child {
+  border-bottom: 0;
+}
+
+.rank-row span {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rank-row strong {
+  color: var(--text);
+  font-size: 18px;
+}
+
 .chart-list {
   display: grid;
   gap: 12px;
@@ -330,6 +401,21 @@ h2 {
 .panel-heading span {
   color: var(--muted);
   font-size: 13px;
+}
+
+.panel-link {
+  border: 1px solid rgba(64, 214, 255, 0.36);
+  border-radius: 6px;
+  padding: 7px 10px;
+  background: rgba(64, 214, 255, 0.08);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.panel-link:hover {
+  color: var(--cyan);
+  text-decoration: none;
 }
 
 .table-wrap {
@@ -878,6 +964,11 @@ button {
   text-align: center;
 }
 
+.empty-state {
+  padding: 18px;
+  color: var(--muted);
+}
+
 @media (max-width: 980px) {
   .app-layout {
     grid-template-columns: 1fr;
@@ -901,6 +992,8 @@ button {
 
   .metrics,
   .chart-grid,
+  .ops-widget-grid,
+  .summary-metrics,
   .grid,
   .overview-grid,
   .investigation-grid,

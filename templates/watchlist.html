@@ -41,6 +41,21 @@ color:#96a6b8;
 <div class="status-pill">{{ entries|length }} entries</div>
 </header>
 
+<section class="summary-metrics">
+<article class="summary-card">
+<span>Total Entries</span>
+<strong>{{ summary.total }}</strong>
+</article>
+<article class="summary-card">
+<span>Watched IPs</span>
+<strong>{{ summary.ip }}</strong>
+</article>
+<article class="summary-card">
+<span>Watched Users</span>
+<strong>{{ summary.user }}</strong>
+</article>
+</section>
+
 <article class="panel">
 <div class="panel-heading">
 <h2>IOC Watchlist</h2>

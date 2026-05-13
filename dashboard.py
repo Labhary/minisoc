@@ -211,15 +211,18 @@ def index():
     status_counts = count_by(incidents, "status")
     severity_counts = severity_counts_from_incidents(incidents)
     suppression_health = suppression_health_counts()
+    dashboard_widgets = dashboard_widget_counts(incidents)
 
     return render_template(
         "dashboard.html",
         incidents=incidents,
+        preview_incidents=incidents[:8],
         recent_alerts=recent_alerts,
         total_incidents=len(incidents),
         status_counts=status_counts,
         severity_counts=severity_counts,
         suppression_health=suppression_health,
+        dashboard_widgets=dashboard_widgets,
     )
 
 
@@ -236,25 +239,42 @@ def dashboard_data():
         status_counts=count_by(incidents, "status"),
         severity_counts=severity_counts_from_incidents(incidents),
         suppression_health=suppression_health_counts(),
+        dashboard_widgets=dashboard_widget_counts(incidents),
     )
 
 
 @app.route("/suppression-rules")
 def suppression_rules():
     rules = incident_service.list_suppression_rules()
-    return render_template("suppression_rules.html", rules=rules)
+    summary = {
+        "active": sum(1 for rule in rules if not rule["is_expired"]),
+        "expired": sum(1 for rule in rules if rule["is_expired"]),
+        "total": len(rules),
+    }
+    return render_template("suppression_rules.html", rules=rules, summary=summary)
 
 
 @app.route("/suppression-audit")
 def suppression_audit():
     entries = incident_service.list_suppression_audit()
-    return render_template("suppression_audit.html", entries=entries)
+    summary = {
+        "total": len(entries),
+        "created": sum(1 for entry in entries if entry["action"] == "created"),
+        "deleted": sum(1 for entry in entries if entry["action"] == "deleted"),
+    }
+    return render_template("suppression_audit.html", entries=entries, summary=summary)
 
 
 @app.route("/suppressed-alerts")
 def suppressed_alerts():
     alerts = incident_service.list_suppressed_alerts()
-    return render_template("suppressed_alerts.html", alerts=alerts)
+    type_counts = count_by(alerts, "alert_type") if alerts else {}
+    summary = {
+        "total": len(alerts),
+        "critical_high": sum(1 for alert in alerts if alert["severity"] in {"CRITICAL", "HIGH"}),
+        "top_type": top_count_items(type_counts, limit=1)[0][0] if type_counts else "None",
+    }
+    return render_template("suppressed_alerts.html", alerts=alerts, summary=summary)
 
 
 @app.route("/validation-matrix")
@@ -265,7 +285,12 @@ def validation_matrix():
 @app.route("/watchlist")
 def watchlist_management():
     entries = incident_service.list_watchlist_entries()
-    return render_template("watchlist.html", entries=entries)
+    summary = {
+        "total": len(entries),
+        "ip": sum(1 for entry in entries if entry["type"] == "IP"),
+        "user": sum(1 for entry in entries if entry["type"] == "User"),
+    }
+    return render_template("watchlist.html", entries=entries, summary=summary)
 
 
 @app.route("/watchlist/<int:entry_id>/delete", methods=["POST"])
@@ -278,6 +303,14 @@ def delete_watchlist_entry(entry_id):
 def delete_suppression_rule(rule_id):
     incident_service.delete_suppression_rule(rule_id)
     return redirect(url_for("suppression_rules"))
+
+
+@app.route("/incidents")
+def incidents_page():
+    with get_connection() as connection:
+        incidents = fetch_incidents(connection)
+
+    return render_template("incidents.html", incidents=incidents)
 
 
 @app.route("/incidents/<case_id>")
@@ -709,6 +742,27 @@ def count_by(items, field):
     for item in items:
         counts[item[field]] = counts.get(item[field], 0) + 1
     return counts
+
+
+def top_count_items(counts, limit=5):
+    return sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:limit]
+
+
+def dashboard_widget_counts(incidents):
+    active_incidents = [
+        incident
+        for incident in incidents
+        if incident["status"] != "RESOLVED"
+    ]
+    owner_counts = count_by(active_incidents, "owner")
+    if "" in owner_counts:
+        owner_counts["Unassigned"] = owner_counts.pop("")
+
+    return {
+        "top_threats": top_count_items(count_by(active_incidents, "alert_type"), limit=5),
+        "analyst_workload": top_count_items(owner_counts, limit=5),
+        "dispositions": top_count_items(count_by(incidents, "disposition"), limit=5),
+    }
 
 
 def severity_counts_from_incidents(incidents):

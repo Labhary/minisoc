@@ -27,8 +27,23 @@ color:white;
 <a href="{{ url_for('suppression_audit') }}">Audit Trail</a>
 <a href="{{ url_for('suppressed_alerts') }}">Suppressed Alerts</a>
 </div>
-<div class="status-pill">{{ rules|length }} active</div>
+<div class="status-pill">{{ summary.active }} active · {{ summary.expired }} expired</div>
 </header>
+
+<section class="summary-metrics">
+<article class="summary-card">
+<span>Active Rules</span>
+<strong>{{ summary.active }}</strong>
+</article>
+<article class="summary-card">
+<span>Expired Rules</span>
+<strong>{{ summary.expired }}</strong>
+</article>
+<article class="summary-card">
+<span>Total Rules</span>
+<strong>{{ summary.total }}</strong>
+</article>
+</section>
 
 <section class="grid">
 <article class="panel">
