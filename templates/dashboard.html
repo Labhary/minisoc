@@ -9,15 +9,17 @@
   </head>
 
   <body>
+    <div class="app-layout">
+    {% with active_page="dashboard" %}
+    {% include "_sidebar.html" %}
+    {% endwith %}
+
     <main class="shell">
 
       <header class="topbar">
         <div>
           <p class="eyebrow">MiniSOC</p>
           <h1>Security Operations Dashboard</h1>
-          <a href="{{ url_for('validation_matrix') }}">Validation Matrix</a>
-          <a href="{{ url_for('watchlist_management') }}">Watchlist</a>
-          <a href="{{ url_for('suppression_rules') }}">Suppression Rules</a>
         </div>
         <div class="status-pill">SQLite live view · Live refresh 5s</div>
       </header>
@@ -132,7 +134,7 @@
         </article>
       </section>
 
-      <section class="grid">
+      <section class="grid" id="incident-queue">
 
         <article class="panel">
           <div class="panel-heading">
@@ -239,6 +241,7 @@
       </section>
 
     </main>
+    </div>
 
     <script>
     const searchBox = document.getElementById("searchBox");

@@ -5,146 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ incident.id }} · MiniSOC</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
-<style>
-textarea,
-input,
-select{
-width:100%;
-padding:10px;
-background:#111827;
-color:white;
-border:1px solid #334155;
-border-radius:8px;
-margin-top:10px;
-}
-textarea{min-height:90px;}
-button{
-padding:10px 14px;
-border:none;
-border-radius:8px;
-cursor:pointer;
-margin-top:10px;
-margin-right:8px;
-}
-.activity-summary{
-display:grid;
-grid-template-columns:repeat(2,minmax(0,1fr));
-gap:12px;
-margin-bottom:18px;
-}
-.activity-summary div{
-background:#111827;
-border:1px solid #334155;
-border-radius:8px;
-padding:12px;
-}
-.activity-summary span{
-display:block;
-color:#94a3b8;
-font-size:12px;
-text-transform:uppercase;
-}
-.activity-summary strong{
-display:block;
-font-size:24px;
-margin-top:4px;
-}
-.activity-action{
-display:inline-block;
-font-size:12px;
-text-transform:uppercase;
-color:#93c5fd;
-margin-right:8px;
-}
-.activity-meta{
-color:#94a3b8;
-font-size:12px;
-}
-.resolve-btn{background:#16a34a;color:white;}
-.reopen-btn{background:#f59e0b;color:white;}
-.note-btn{background:#2563eb;color:white;}
-.decision-actions{
-display:flex;
-flex-wrap:wrap;
-gap:10px;
-margin-top:10px;
-}
-.decision-actions form{
-margin:0;
-}
-.decision-btn{
-background:#1f2937;
-color:white;
-border:1px solid #334155;
-margin:0;
-}
-.decision-btn.true-positive{background:#991b1b;border-color:#ef4444;}
-.decision-btn.false-positive{background:#1d4ed8;border-color:#60a5fa;}
-.decision-btn.benign-positive{background:#166534;border-color:#22c55e;}
-.decision-btn.selected{
-box-shadow:0 0 0 2px #f8fafc;
-}
-.disposition-badge{
-display:inline-block;
-padding:4px 8px;
-border-radius:999px;
-background:#334155;
-color:white;
-font-size:12px;
-font-weight:700;
-}
-.disposition-badge.true-positive{background:#991b1b;}
-.disposition-badge.false-positive{background:#1d4ed8;}
-.disposition-badge.benign-positive{background:#166534;}
-.disposition-badge.untriaged{background:#475569;}
-.report-btn{
-display:inline-block;
-padding:10px 14px;
-border-radius:8px;
-background:#0ea5e9;
-color:white;
-margin-top:10px;
-margin-right:8px;
-}
-.checklist-item{
-display:flex;
-align-items:center;
-justify-content:space-between;
-gap:12px;
-}
-.checklist-item span{
-flex:1;
-}
-.checklist-item form{
-margin:0;
-}
-.checklist-item button{
-margin:0;
-padding:7px 10px;
-}
-.checklist-done{
-color:#86efac;
-font-size:12px;
-text-transform:uppercase;
-}
-</style>
 </head>
 
 <body>
+<div class="app-layout">
+{% with active_page="incidents" %}
+{% include "_sidebar.html" %}
+{% endwith %}
+
 <main class="shell">
 
-<header class="topbar">
+<header class="topbar detail-topbar">
 <div>
-<p class="eyebrow"><a href="{{ url_for('index') }}">MiniSOC</a></p>
+<p class="eyebrow">MiniSOC Incident</p>
 <h1>{{ incident.id }}</h1>
-<a href="{{ url_for('watchlist_management') }}">Watchlist</a>
-<a href="{{ url_for('suppression_rules') }}">Suppression Rules</a>
 </div>
 <div class="status-pill">{{ incident.status }}</div>
 </header>
 
-<section class="detail-grid">
+<section class="detail-workspace">
 
+<aside class="case-column">
 <article class="panel summary-panel">
 <div class="panel-heading">
 <h2>Case Summary</h2>
@@ -172,21 +53,26 @@ text-transform:uppercase;
 <div><dt>Attempts</dt><dd>{{ incident.attempts }}</dd></div>
 <div><dt>Window</dt><dd>{{ incident.start }} - {{ incident.end }}</dd></div>
 </dl>
+</article>
 
 {% if incident.display_evidence %}
-<div class="evidence-block">
-<h3>Evidence</h3>
+<article class="panel evidence-panel">
+<div class="panel-heading">
+<h2>Evidence</h2>
+</div>
 <dl class="summary-list">
 {% for item in incident.display_evidence %}
 <div><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div>
 {% endfor %}
 </dl>
-</div>
+</article>
 {% endif %}
 
 {% if incident.alert_type == "PORT_SCAN" and incident.evidence %}
-<div class="evidence-block">
-<h3>Port Scan Evidence</h3>
+<article class="panel evidence-panel">
+<div class="panel-heading">
+<h2>Port Scan Evidence</h2>
+</div>
 <dl class="summary-list">
 <div><dt>Source IP</dt><dd>{{ incident.evidence.src_ip or incident.ip }}</dd></div>
 {% if incident.evidence.dst_ip %}
@@ -198,85 +84,12 @@ text-transform:uppercase;
 <div><dt>Observed Ports</dt><dd>{{ incident.evidence.observed_ports|join(", ") }}</dd></div>
 <div><dt>Scan Window</dt><dd>{{ incident.evidence.scan_start }} - {{ incident.evidence.scan_end }}</dd></div>
 </dl>
-</div>
-{% endif %}
-
-<a class="report-btn" href="{{ url_for('incident_report', case_id=incident.id) }}">Export PDF Report</a>
-
-<form method="post" action="{{ url_for('assign_owner', case_id=incident.id) }}">
-<input type="hidden" name="owner" value="analyst">
-<button class="note-btn">Assign to me</button>
-</form>
-
-<form method="post" action="{{ url_for('investigate_incident', case_id=incident.id) }}">
-<button class="note-btn">Mark as INVESTIGATING</button>
-</form>
-
-<form method="post" action="{{ url_for('assign_owner', case_id=incident.id) }}">
-<input type="text" name="owner" value="{{ incident.owner }}" placeholder="Assign owner">
-<button class="note-btn">Update Owner</button>
-</form>
-
-<form method="post" action="{{ url_for('update_severity', case_id=incident.id) }}">
-<select name="severity">
-{% for severity in ["CRITICAL","HIGH","MEDIUM","LOW"] %}
-<option value="{{ severity }}" {% if incident.severity == severity %}selected{% endif %}>{{ severity }}</option>
-{% endfor %}
-</select>
-<button class="note-btn">Update Severity</button>
-</form>
-
-<div class="decision-actions" aria-label="Analyst decision">
-{% for disposition in ["TRUE_POSITIVE","FALSE_POSITIVE","BENIGN_POSITIVE"] %}
-<form method="post" action="{{ url_for('update_disposition', case_id=incident.id) }}">
-<input type="hidden" name="disposition" value="{{ disposition }}">
-<button class="decision-btn {{ disposition|lower|replace('_','-') }} {% if incident.disposition == disposition %}selected{% endif %}">Mark as {{ disposition }}</button>
-</form>
-{% endfor %}
-</div>
-
-<form method="post" action="{{ url_for('suppress_incident_pattern', case_id=incident.id) }}">
-<input type="text" name="reason" placeholder="Suppression reason">
-<input type="text" name="expires_at" placeholder="Expires at YYYY-MM-DD or YYYY-MM-DD HH:MM:SS">
-<button class="note-btn">Suppress Matching Alerts</button>
-</form>
-
-<form method="post" action="{{ url_for('watchlist_incident_ioc', case_id=incident.id) }}">
-<input type="hidden" name="type" value="IP">
-<input type="text" name="reason" placeholder="Watchlist IP reason">
-<button class="note-btn">Watchlist IP</button>
-</form>
-
-<form method="post" action="{{ url_for('watchlist_incident_ioc', case_id=incident.id) }}">
-<input type="hidden" name="type" value="User">
-<input type="text" name="reason" placeholder="Watchlist user reason">
-<button class="note-btn">Watchlist User</button>
-</form>
-
-<form method="post" action="{{ url_for('resolve_incident', case_id=incident.id) }}">
-<select name="resolution_reason" required>
-<option value="" {% if incident.resolution_reason == "UNSET" %}selected{% endif %} disabled>Select resolution reason</option>
-{% for resolution_reason in ["MALICIOUS_CONFIRMED","FALSE_POSITIVE_TUNED","AUTHORIZED_ACTIVITY","DUPLICATE_INCIDENT","MONITOR_ONLY"] %}
-<option value="{{ resolution_reason }}" {% if incident.resolution_reason == resolution_reason %}selected{% endif %}>{{ resolution_reason }}</option>
-{% endfor %}
-</select>
-<button class="resolve-btn">Mark as RESOLVED</button>
-</form>
-
-{% if incident.status == "RESOLVED" %}
-<form method="post" action="{{ url_for('reopen_incident', case_id=incident.id) }}">
-<button class="reopen-btn">Reopen Incident</button>
-</form>
-{% endif %}
-
-<form method="post" action="{{ url_for('add_note', case_id=incident.id) }}">
-<textarea name="note" placeholder="Write analyst note..."></textarea>
-<button class="note-btn">Add Note</button>
-</form>
-
 </article>
+{% endif %}
+</aside>
 
-
+<section class="investigation-column">
+<div class="investigation-grid">
 <article class="panel">
 <div class="panel-heading">
 <h2>Investigation Checklist</h2>
@@ -301,7 +114,6 @@ text-transform:uppercase;
 </ol>
 </article>
 
-
 <article class="panel">
 <div class="panel-heading">
 <h2>Recommended Next Actions</h2>
@@ -317,8 +129,101 @@ text-transform:uppercase;
 {% endfor %}
 </ol>
 </article>
+</div>
 
+<article class="panel action-panel">
+<div class="panel-heading">
+<h2>Analyst Actions</h2>
+<a class="report-btn" href="{{ url_for('incident_report', case_id=incident.id) }}">Export PDF Report</a>
+</div>
 
+<div class="action-grid">
+<div class="action-group">
+<h3>Ownership</h3>
+<form method="post" action="{{ url_for('assign_owner', case_id=incident.id) }}">
+<input type="hidden" name="owner" value="analyst">
+<button class="note-btn">Assign to me</button>
+</form>
+
+<form method="post" action="{{ url_for('investigate_incident', case_id=incident.id) }}">
+<button class="note-btn">Mark as INVESTIGATING</button>
+</form>
+
+<form method="post" action="{{ url_for('assign_owner', case_id=incident.id) }}">
+<input type="text" name="owner" value="{{ incident.owner }}" placeholder="Assign owner">
+<button class="note-btn">Update Owner</button>
+</form>
+</div>
+
+<div class="action-group">
+<h3>Decision</h3>
+<form method="post" action="{{ url_for('update_severity', case_id=incident.id) }}">
+<select name="severity">
+{% for severity in ["CRITICAL","HIGH","MEDIUM","LOW"] %}
+<option value="{{ severity }}" {% if incident.severity == severity %}selected{% endif %}>{{ severity }}</option>
+{% endfor %}
+</select>
+<button class="note-btn">Update Severity</button>
+</form>
+
+<div class="decision-actions" aria-label="Analyst decision">
+{% for disposition in ["TRUE_POSITIVE","FALSE_POSITIVE","BENIGN_POSITIVE"] %}
+<form method="post" action="{{ url_for('update_disposition', case_id=incident.id) }}">
+<input type="hidden" name="disposition" value="{{ disposition }}">
+<button class="decision-btn {{ disposition|lower|replace('_','-') }} {% if incident.disposition == disposition %}selected{% endif %}">Mark as {{ disposition }}</button>
+</form>
+{% endfor %}
+</div>
+</div>
+
+<div class="action-group">
+<h3>Containment</h3>
+<form method="post" action="{{ url_for('suppress_incident_pattern', case_id=incident.id) }}">
+<input type="text" name="reason" placeholder="Suppression reason">
+<input type="text" name="expires_at" placeholder="Expires at YYYY-MM-DD or YYYY-MM-DD HH:MM:SS">
+<button class="note-btn">Suppress Matching Alerts</button>
+</form>
+
+<form method="post" action="{{ url_for('watchlist_incident_ioc', case_id=incident.id) }}">
+<input type="hidden" name="type" value="IP">
+<input type="text" name="reason" placeholder="Watchlist IP reason">
+<button class="note-btn">Watchlist IP</button>
+</form>
+
+<form method="post" action="{{ url_for('watchlist_incident_ioc', case_id=incident.id) }}">
+<input type="hidden" name="type" value="User">
+<input type="text" name="reason" placeholder="Watchlist user reason">
+<button class="note-btn">Watchlist User</button>
+</form>
+</div>
+
+<div class="action-group">
+<h3>Resolution & Notes</h3>
+<form method="post" action="{{ url_for('resolve_incident', case_id=incident.id) }}">
+<select name="resolution_reason" required>
+<option value="" {% if incident.resolution_reason == "UNSET" %}selected{% endif %} disabled>Select resolution reason</option>
+{% for resolution_reason in ["MALICIOUS_CONFIRMED","FALSE_POSITIVE_TUNED","AUTHORIZED_ACTIVITY","DUPLICATE_INCIDENT","MONITOR_ONLY"] %}
+<option value="{{ resolution_reason }}" {% if incident.resolution_reason == resolution_reason %}selected{% endif %}>{{ resolution_reason }}</option>
+{% endfor %}
+</select>
+<button class="resolve-btn">Mark as RESOLVED</button>
+</form>
+
+{% if incident.status == "RESOLVED" %}
+<form method="post" action="{{ url_for('reopen_incident', case_id=incident.id) }}">
+<button class="reopen-btn">Reopen Incident</button>
+</form>
+{% endif %}
+
+<form method="post" action="{{ url_for('add_note', case_id=incident.id) }}">
+<textarea name="note" placeholder="Write analyst note..."></textarea>
+<button class="note-btn">Add Note</button>
+</form>
+</div>
+</div>
+</article>
+
+<div class="support-grid">
 <article class="panel">
 <div class="panel-heading">
 <h2>Watchlist Context</h2>
@@ -337,7 +242,6 @@ text-transform:uppercase;
 </ol>
 </article>
 
-
 <article class="panel">
 <div class="panel-heading">
 <h2>Related Cases</h2>
@@ -355,8 +259,9 @@ text-transform:uppercase;
 {% endfor %}
 </ol>
 </article>
+</div>
 
-
+<div class="support-grid">
 <article class="panel">
 <div class="panel-heading">
 <h2>Analyst Notes</h2>
@@ -373,7 +278,6 @@ text-transform:uppercase;
 {% endfor %}
 </ol>
 </article>
-
 
 <article class="panel">
 <div class="panel-heading">
@@ -415,8 +319,11 @@ text-transform:uppercase;
 {% endfor %}
 </ol>
 </article>
+</div>
+</section>
 
 </section>
 </main>
+</div>
 </body>
 </html>

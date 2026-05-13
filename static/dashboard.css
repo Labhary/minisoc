@@ -38,6 +38,67 @@ a:hover {
   text-decoration: underline;
 }
 
+.app-layout {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.soc-sidebar {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  min-height: 100vh;
+  border-right: 1px solid var(--line);
+  background: #060d14;
+  padding: 24px 16px;
+}
+
+.soc-sidebar-brand {
+  border-bottom: 1px solid var(--line);
+  padding: 0 4px 18px;
+  margin-bottom: 16px;
+}
+
+.soc-sidebar-brand span {
+  display: block;
+  color: var(--cyan);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.soc-sidebar-brand strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 18px;
+}
+
+.soc-nav {
+  display: grid;
+  gap: 6px;
+}
+
+.soc-nav a {
+  display: block;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 10px 11px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.soc-nav a:hover,
+.soc-nav a.active {
+  border-color: rgba(64, 214, 255, 0.36);
+  background: rgba(64, 214, 255, 0.08);
+  color: var(--text);
+  text-decoration: none;
+}
+
 .shell {
   width: min(1440px, calc(100% - 32px));
   margin: 0 auto;
@@ -461,6 +522,10 @@ tr:last-child td {
   font-size: 13px;
 }
 
+.detail-topbar {
+  margin-bottom: 16px;
+}
+
 .detail-grid {
   display: grid;
   grid-template-columns: 380px minmax(0, 1fr);
@@ -470,6 +535,36 @@ tr:last-child td {
 
 .summary-panel {
   grid-row: span 2;
+}
+
+.detail-workspace {
+  display: grid;
+  grid-template-columns: 390px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.case-column {
+  position: sticky;
+  top: 24px;
+  display: grid;
+  gap: 16px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.investigation-column {
+  display: grid;
+  gap: 16px;
+}
+
+.investigation-grid,
+.support-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
 }
 
 .summary-list {
@@ -498,6 +593,220 @@ dd {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+textarea,
+.action-panel input,
+.action-panel select {
+  width: 100%;
+  margin-top: 10px;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 10px;
+  background: #111827;
+  color: white;
+}
+
+textarea {
+  min-height: 90px;
+}
+
+button {
+  border: none;
+  border-radius: 8px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+
+.action-panel button {
+  margin-top: 10px;
+  margin-right: 8px;
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  padding: 16px 18px 18px;
+}
+
+.action-group {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(17, 24, 39, 0.48);
+  padding: 12px;
+}
+
+.action-group h3 {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.action-group form {
+  margin: 0;
+}
+
+.activity-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 18px 2px;
+}
+
+.activity-summary div {
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 12px;
+  background: #111827;
+}
+
+.activity-summary span {
+  display: block;
+  color: #94a3b8;
+  font-size: 12px;
+  text-transform: uppercase;
+}
+
+.activity-summary strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 24px;
+}
+
+.activity-action {
+  display: inline-block;
+  margin-right: 8px;
+  color: #93c5fd;
+  font-size: 12px;
+  text-transform: uppercase;
+}
+
+.activity-meta {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.resolve-btn {
+  background: #16a34a;
+  color: white;
+}
+
+.reopen-btn {
+  background: #f59e0b;
+  color: white;
+}
+
+.note-btn {
+  background: #2563eb;
+  color: white;
+}
+
+.decision-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.decision-actions form {
+  margin: 0;
+}
+
+.decision-btn {
+  border: 1px solid #334155;
+  margin: 0;
+  background: #1f2937;
+  color: white;
+}
+
+.decision-btn.true-positive {
+  border-color: #ef4444;
+  background: #991b1b;
+}
+
+.decision-btn.false-positive {
+  border-color: #60a5fa;
+  background: #1d4ed8;
+}
+
+.decision-btn.benign-positive {
+  border-color: #22c55e;
+  background: #166534;
+}
+
+.decision-btn.selected {
+  box-shadow: 0 0 0 2px #f8fafc;
+}
+
+.disposition-badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 4px 8px;
+  background: #334155;
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.disposition-badge.true-positive {
+  background: #991b1b;
+}
+
+.disposition-badge.false-positive {
+  background: #1d4ed8;
+}
+
+.disposition-badge.benign-positive {
+  background: #166534;
+}
+
+.disposition-badge.untriaged {
+  background: #475569;
+}
+
+.report-btn {
+  display: inline-block;
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: #0ea5e9;
+  color: white;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.report-btn:hover {
+  text-decoration: none;
+}
+
+.checklist-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.checklist-item span {
+  flex: 1;
+}
+
+.checklist-item form {
+  margin: 0;
+}
+
+.checklist-item button {
+  margin: 0;
+  padding: 7px 10px;
+}
+
+.checklist-done {
+  color: #86efac;
+  font-size: 12px;
+  text-transform: uppercase;
 }
 
 .timeline {
@@ -544,11 +853,41 @@ dd {
 }
 
 @media (max-width: 980px) {
+  .app-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .soc-sidebar {
+    position: static;
+    min-height: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 14px 16px;
+  }
+
+  .soc-sidebar-brand {
+    display: none;
+  }
+
+  .soc-nav {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .metrics,
   .chart-grid,
   .grid,
-  .detail-grid {
+  .detail-grid,
+  .detail-workspace,
+  .investigation-grid,
+  .support-grid {
     grid-template-columns: 1fr;
+  }
+
+  .case-column {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
   }
 
   .topbar {
@@ -574,5 +913,10 @@ dd {
   .summary-list div,
   .timeline.compact li {
     display: block;
+  }
+
+  .soc-nav,
+  .action-grid {
+    grid-template-columns: 1fr;
   }
 }
