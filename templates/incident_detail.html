@@ -23,9 +23,18 @@
 <div class="status-pill">{{ incident.status }}</div>
 </header>
 
-<section class="detail-workspace">
+<section class="incident-tabs" aria-label="Incident detail sections">
+<div class="tab-list" role="tablist" aria-label="Incident workspace">
+<button type="button" class="tab-button active" id="tab-overview" role="tab" aria-selected="true" aria-controls="panel-overview" data-tab-target="overview">Overview</button>
+<button type="button" class="tab-button" id="tab-investigation" role="tab" aria-selected="false" aria-controls="panel-investigation" data-tab-target="investigation">Investigation</button>
+<button type="button" class="tab-button" id="tab-actions" role="tab" aria-selected="false" aria-controls="panel-actions" data-tab-target="actions">Actions</button>
+<button type="button" class="tab-button" id="tab-evidence" role="tab" aria-selected="false" aria-controls="panel-evidence" data-tab-target="evidence">Evidence</button>
+<button type="button" class="tab-button" id="tab-activity" role="tab" aria-selected="false" aria-controls="panel-activity" data-tab-target="activity">Activity</button>
+</div>
 
-<aside class="case-column">
+<div class="tab-panels">
+<section class="tab-panel active" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" data-tab-panel="overview">
+<div class="overview-grid">
 <article class="panel summary-panel">
 <div class="panel-heading">
 <h2>Case Summary</h2>
@@ -38,14 +47,22 @@
 <div><dt>Severity</dt><dd>{{ incident.severity }}</dd></div>
 <div><dt>Status</dt><dd>{{ incident.status }}</dd></div>
 <div><dt>Owner</dt><dd>{{ incident.owner or "Unassigned" }}</dd></div>
-<div><dt>Triage</dt><dd>{{ incident.triage_recommendation }}</dd></div>
+<div><dt>User</dt><dd>{{ incident.user }}</dd></div>
+<div><dt>IP</dt><dd>{{ incident.ip }}</dd></div>
 <div><dt>Recommendation</dt><dd>{{ incident.recommendation }}</dd></div>
 <div><dt>Disposition</dt><dd><span class="disposition-badge {{ incident.disposition|lower|replace('_','-') }}">{{ incident.disposition }}</span></dd></div>
 <div><dt>Resolution Reason</dt><dd>{{ incident.resolution_reason }}</dd></div>
+</dl>
+</article>
+
+<article class="panel">
+<div class="panel-heading">
+<h2>MITRE Context</h2>
+</div>
+<dl class="summary-list">
 <div><dt>MITRE Tactic</dt><dd>{{ incident.mitre.tactic }}</dd></div>
 <div><dt>MITRE Technique</dt><dd>{{ incident.mitre.technique_id }} · {{ incident.mitre.technique_name }}</dd></div>
-<div><dt>User</dt><dd>{{ incident.user }}</dd></div>
-<div><dt>IP</dt><dd>{{ incident.ip }}</dd></div>
+<div><dt>Triage</dt><dd>{{ incident.triage_recommendation }}</dd></div>
 <div><dt>Seen Before</dt><dd>{{ "Yes" if incident.recurrence.seen_before else "No" }}</dd></div>
 <div><dt>Previous IP Cases</dt><dd>{{ incident.recurrence.previous_ip_cases }}</dd></div>
 <div><dt>Previous User Cases</dt><dd>{{ incident.recurrence.previous_user_cases }}</dd></div>
@@ -54,41 +71,10 @@
 <div><dt>Window</dt><dd>{{ incident.start }} - {{ incident.end }}</dd></div>
 </dl>
 </article>
-
-{% if incident.display_evidence %}
-<article class="panel evidence-panel">
-<div class="panel-heading">
-<h2>Evidence</h2>
 </div>
-<dl class="summary-list">
-{% for item in incident.display_evidence %}
-<div><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div>
-{% endfor %}
-</dl>
-</article>
-{% endif %}
+</section>
 
-{% if incident.alert_type == "PORT_SCAN" and incident.evidence %}
-<article class="panel evidence-panel">
-<div class="panel-heading">
-<h2>Port Scan Evidence</h2>
-</div>
-<dl class="summary-list">
-<div><dt>Source IP</dt><dd>{{ incident.evidence.src_ip or incident.ip }}</dd></div>
-{% if incident.evidence.dst_ip %}
-<div><dt>Destination IP</dt><dd>{{ incident.evidence.dst_ip }}</dd></div>
-{% elif incident.evidence.destination_ips %}
-<div><dt>Destination IPs</dt><dd>{{ incident.evidence.destination_ips|join(", ") }}</dd></div>
-{% endif %}
-<div><dt>Unique Ports</dt><dd>{{ incident.evidence.unique_port_count }}</dd></div>
-<div><dt>Observed Ports</dt><dd>{{ incident.evidence.observed_ports|join(", ") }}</dd></div>
-<div><dt>Scan Window</dt><dd>{{ incident.evidence.scan_start }} - {{ incident.evidence.scan_end }}</dd></div>
-</dl>
-</article>
-{% endif %}
-</aside>
-
-<section class="investigation-column">
+<section class="tab-panel" id="panel-investigation" role="tabpanel" aria-labelledby="tab-investigation" data-tab-panel="investigation" hidden>
 <div class="investigation-grid">
 <article class="panel">
 <div class="panel-heading">
@@ -131,6 +117,46 @@
 </article>
 </div>
 
+<div class="support-grid">
+<article class="panel">
+<div class="panel-heading">
+<h2>Related Cases</h2>
+</div>
+
+<ol class="timeline">
+{% for related in incident.related_cases %}
+<li>
+<strong><a href="{{ url_for('incident_detail', case_id=related.id) }}">{{ related.id }}</a></strong>
+<span>{{ related.alert_type }} · {{ related.severity }} · {{ related.status }}</span>
+<span class="activity-meta">{{ related.relation }}</span>
+</li>
+{% else %}
+<li class="empty">No related cases found.</li>
+{% endfor %}
+</ol>
+</article>
+
+<article class="panel">
+<div class="panel-heading">
+<h2>Watchlist Context</h2>
+</div>
+
+<ol class="timeline">
+{% for entry in incident.watchlist.matches %}
+<li>
+<strong>{{ entry.type }}: {{ entry.value }}</strong>
+<span>{{ entry.reason or "No reason provided." }}</span>
+<span class="activity-meta">Added {{ entry.created_at }}</span>
+</li>
+{% else %}
+<li class="empty">No watchlist matches.</li>
+{% endfor %}
+</ol>
+</article>
+</div>
+</section>
+
+<section class="tab-panel" id="panel-actions" role="tabpanel" aria-labelledby="tab-actions" data-tab-panel="actions" hidden>
 <article class="panel action-panel">
 <div class="panel-heading">
 <h2>Analyst Actions</h2>
@@ -222,45 +248,45 @@
 </div>
 </div>
 </article>
+</section>
 
+<section class="tab-panel" id="panel-evidence" role="tabpanel" aria-labelledby="tab-evidence" data-tab-panel="evidence" hidden>
 <div class="support-grid">
-<article class="panel">
+<article class="panel evidence-panel">
 <div class="panel-heading">
-<h2>Watchlist Context</h2>
+<h2>Evidence</h2>
 </div>
-
-<ol class="timeline">
-{% for entry in incident.watchlist.matches %}
-<li>
-<strong>{{ entry.type }}: {{ entry.value }}</strong>
-<span>{{ entry.reason or "No reason provided." }}</span>
-<span class="activity-meta">Added {{ entry.created_at }}</span>
-</li>
+<dl class="summary-list">
+{% for item in incident.display_evidence %}
+<div><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div>
 {% else %}
-<li class="empty">No watchlist matches.</li>
+<div><dt>Status</dt><dd>No structured evidence available.</dd></div>
 {% endfor %}
-</ol>
+</dl>
 </article>
 
-<article class="panel">
+{% if incident.alert_type == "PORT_SCAN" and incident.evidence %}
+<article class="panel evidence-panel">
 <div class="panel-heading">
-<h2>Related Cases</h2>
+<h2>Port Scan Evidence</h2>
 </div>
-
-<ol class="timeline">
-{% for related in incident.related_cases %}
-<li>
-<strong><a href="{{ url_for('incident_detail', case_id=related.id) }}">{{ related.id }}</a></strong>
-<span>{{ related.alert_type }} · {{ related.severity }} · {{ related.status }}</span>
-<span class="activity-meta">{{ related.relation }}</span>
-</li>
-{% else %}
-<li class="empty">No related cases found.</li>
-{% endfor %}
-</ol>
+<dl class="summary-list">
+<div><dt>Source IP</dt><dd>{{ incident.evidence.src_ip or incident.ip }}</dd></div>
+{% if incident.evidence.dst_ip %}
+<div><dt>Destination IP</dt><dd>{{ incident.evidence.dst_ip }}</dd></div>
+{% elif incident.evidence.destination_ips %}
+<div><dt>Destination IPs</dt><dd>{{ incident.evidence.destination_ips|join(", ") }}</dd></div>
+{% endif %}
+<div><dt>Unique Ports</dt><dd>{{ incident.evidence.unique_port_count }}</dd></div>
+<div><dt>Observed Ports</dt><dd>{{ incident.evidence.observed_ports|join(", ") }}</dd></div>
+<div><dt>Scan Window</dt><dd>{{ incident.evidence.scan_start }} - {{ incident.evidence.scan_end }}</dd></div>
+</dl>
 </article>
+{% endif %}
 </div>
+</section>
 
+<section class="tab-panel" id="panel-activity" role="tabpanel" aria-labelledby="tab-activity" data-tab-panel="activity" hidden>
 <div class="support-grid">
 <article class="panel">
 <div class="panel-heading">
@@ -321,9 +347,34 @@
 </article>
 </div>
 </section>
-
+</div>
 </section>
 </main>
 </div>
+
+<script>
+const tabButtons = document.querySelectorAll("[data-tab-target]");
+const tabPanels = document.querySelectorAll("[data-tab-panel]");
+
+function activateIncidentTab(tabName) {
+  tabButtons.forEach(button => {
+    const active = button.dataset.tabTarget === tabName;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", active ? "true" : "false");
+  });
+
+  tabPanels.forEach(panel => {
+    const active = panel.dataset.tabPanel === tabName;
+    panel.classList.toggle("active", active);
+    panel.hidden = !active;
+  });
+}
+
+tabButtons.forEach(button => {
+  button.addEventListener("click", () => {
+    activateIncidentTab(button.dataset.tabTarget);
+  });
+});
+</script>
 </body>
 </html>
