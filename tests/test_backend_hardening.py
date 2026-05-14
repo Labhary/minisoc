@@ -13,6 +13,7 @@ from core.collector import AUDIT_LOG_FILE, LOG_FILE, UFW_LOG_FILE, default_log_f
 from core.parser import parse_line, reset_state as reset_parser_state
 from dashboard import app as dashboard_app
 from dashboard import analyst_guidance
+from dashboard import grouped_timeline_sections
 from dashboard import mitre_attack
 from dashboard import related_case_relation
 from detection.engine import RULES, process_event, reset_state as reset_detectors
@@ -1529,6 +1530,94 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertIn("Analyst Notes", html)
         self.assertIn("<strong>2</strong>", html)
         self.assertIn("<strong>3</strong>", html)
+
+    def test_incident_detail_renders_grouped_investigation_timeline(self):
+        alert = self.alert("HOST_COMPROMISE_CRITICAL", "CRITICAL")
+        alert["start"] = "10:00:00"
+        alert["end"] = "10:02:05"
+        created = incident.update_incident(
+            alert,
+            [
+                {"time": "10:00:00", "event": "success_login"},
+                {"time": "10:01:00", "event": "privilege_escalation"},
+                {"time": "10:02:05", "event": "persistence"},
+            ],
+            success=True,
+            compromise=True,
+        )
+        incident.add_note(created["id"], "Confirmed sudo escalation requires containment")
+
+        with dashboard_app.test_client() as client:
+            response = client.get(f"/incidents/{created['id']}")
+
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        for heading in (
+            "Authentication",
+            "Privilege escalation",
+            "Persistence",
+            "Lateral movement",
+            "Exfiltration",
+            "Analyst actions",
+        ):
+            self.assertIn(f"<h3>{heading}</h3>", html)
+        self.assertIn("Successful authentication observed", html)
+        self.assertIn("Privilege escalation activity observed", html)
+        self.assertIn("Persistence behavior observed", html)
+        self.assertIn("Analyst Note Added", html)
+        self.assertIn("Confirmed sudo escalation requires containment", html)
+        self.assertIn("<dt>First Seen</dt><dd>10:00:00</dd>", html)
+        self.assertIn("<dt>Last Seen</dt><dd>10:02:05</dd>", html)
+        self.assertIn("<dt>Duration</dt><dd>2m 5s</dd>", html)
+        self.assertIn("IOC Quick Copy", html)
+        self.assertIn('data-copy-value="203.0.113.10"', html)
+        self.assertIn('data-copy-value="analyst"', html)
+        self.assertIn("<span>Hostname</span>", html)
+
+    def test_grouped_timeline_sections_use_normalized_entry_schema(self):
+        sections = grouped_timeline_sections(
+            {
+                "alert_type": "HOST_COMPROMISE_CRITICAL",
+                "start": "10:00:00",
+                "timeline": [
+                    {"time": "10:00:00", "event": "success_login"},
+                    {"time": "10:01:00", "event": "privilege_escalation", "detail": "sudo root"},
+                ],
+                "notes": [{"time": "10:02:00", "note": "Escalated to tier2"}],
+                "history": [{"time": "10:03:00", "action": "resolved", "message": "Closed"}],
+            }
+        )
+
+        self.assertTrue(sections)
+        for section in sections:
+            self.assertEqual(set(section), {"name", "entries"})
+            for entry in section["entries"]:
+                self.assertEqual(set(entry), {"time", "summary", "detail", "section"})
+                self.assertEqual(entry["section"], section["name"])
+
+    def test_incident_detail_renders_same_alert_family_related_incidents(self):
+        incident.update_incident(
+            self.alert("SSH_BRUTE_FORCE", "HIGH", ip="203.0.113.10", user="analyst"),
+            [{"time": "10:00:00", "event": "failed_login"}],
+            success=False,
+            compromise=False,
+        )
+        incident.update_incident(
+            self.alert("SSH_PASSWORD_SPRAY", "HIGH", ip="203.0.113.20", user="operator"),
+            [{"time": "10:01:00", "event": "failed_login"}],
+            success=False,
+            compromise=False,
+        )
+
+        with dashboard_app.test_client() as client:
+            response = client.get("/incidents/CASE-000002")
+
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Related Incidents", html)
+        self.assertIn("<h3>Same Alert Family</h3>", html)
+        self.assertIn('href="/incidents/CASE-000001"', html)
+        self.assertIn("Same Alert Family", html)
 
     def test_dashboard_owner_reopen_and_severity_use_incident_lifecycle(self):
         created = incident.update_incident(

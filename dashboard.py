@@ -15,6 +15,46 @@ from validation_scenarios import validation_matrix_scenarios, validation_matrix_
 app = Flask(__name__)
 
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
+TIMELINE_SECTIONS = (
+    "Authentication",
+    "Privilege escalation",
+    "Persistence",
+    "Lateral movement",
+    "Exfiltration",
+    "Analyst actions",
+)
+
+TIMELINE_EVENT_LABELS = {
+    "failed_login": "Failed authentication attempt observed",
+    "success_login": "Successful authentication observed",
+    "invalid_user": "Invalid user authentication attempt observed",
+    "sudo_failure": "Failed privilege escalation attempt observed",
+    "privilege_escalation": "Privilege escalation activity observed",
+    "persistence": "Persistence behavior observed",
+    "persistence_command": "Persistence command observed",
+    "lateral_movement": "Lateral movement activity observed",
+    "lateral_movement_ssh": "SSH lateral movement activity observed",
+    "data_exfiltration": "Potential data exfiltration observed",
+    "exfiltration": "Potential data exfiltration observed",
+    "port_scan": "Network service discovery observed",
+    "command": "Suspicious command activity observed",
+}
+
+HISTORY_ACTION_LABELS = {
+    "created": "Incident Created",
+    "updated": "Incident Updated",
+    "owner_changed": "Owner Changed",
+    "severity_changed": "Severity Changed",
+    "disposition_changed": "Disposition Changed",
+    "resolved": "Resolved",
+    "reopened": "Reopened",
+    "status_changed": "Status Changed",
+}
+
+RELATED_SAME_IP = "Same IP"
+RELATED_SAME_USER = "Same User"
+RELATED_SAME_ALERT_FAMILY = "Same Alert Family"
+RELATED_UNRELATED = "Unrelated"
 
 MITRE_ATTACK = {
     "PORT_SCAN": {
@@ -581,6 +621,7 @@ def fetch_incident(connection, case_id):
     incident = incident_from_row(row)
     add_recurrence_context([incident], connection)
     incident["related_cases"] = related_cases_for_incident(connection, incident)
+    incident["related_case_groups"] = grouped_related_cases(incident["related_cases"])
     incident["watchlist"] = watchlist_context_for_incident(incident)
     return incident
 
@@ -629,6 +670,11 @@ def incident_from_row(row):
     incident["mitre_technique_name"] = incident["mitre"]["technique_name"]
     incident["analyst_guidance"] = analyst_guidance(incident["alert_type"])
     incident["display_evidence"] = display_evidence(incident["evidence"])
+    incident["ioc_values"] = incident_ioc_values(incident)
+    incident["first_seen"] = incident.get("start") or incident.get("last_update")
+    incident["last_seen"] = incident.get("end") or incident.get("last_update")
+    incident["duration_label"] = incident_duration_label(incident["first_seen"], incident["last_seen"])
+    incident["timeline_sections"] = grouped_timeline_sections(incident)
     incident["age_label"] = age_label(incident["last_update"])
     incident["sla_class"] = sla_class(incident)
     return incident
@@ -663,6 +709,150 @@ def display_evidence(evidence):
         for field, label in INCIDENT_EVIDENCE_FIELDS
         if (value := evidence.get(field)) not in (None, "", [], {})
     ]
+
+
+def incident_ioc_values(incident):
+    evidence = incident.get("evidence") or {}
+    hostname = (
+        evidence.get("hostname")
+        or evidence.get("host")
+        or evidence.get("dst_host")
+        or evidence.get("source_host")
+        or ""
+    )
+    return [
+        {"label": "IP", "value": incident.get("ip") or ""},
+        {"label": "User", "value": incident.get("user") or ""},
+        {"label": "Hostname", "value": hostname},
+    ]
+
+
+def incident_duration_label(start, end):
+    start_time = parse_incident_time(start)
+    end_time = parse_incident_time(end)
+    if not start_time or not end_time:
+        return "Unknown"
+
+    seconds = int((end_time - start_time).total_seconds())
+    if seconds < 0:
+        seconds += 24 * 60 * 60
+    if seconds == 0:
+        return "Instantaneous"
+    if seconds < 60:
+        return f"{seconds}s"
+
+    minutes, remaining_seconds = divmod(seconds, 60)
+    if minutes < 60:
+        return f"{minutes}m {remaining_seconds}s" if remaining_seconds else f"{minutes}m"
+
+    hours, remaining_minutes = divmod(minutes, 60)
+    return f"{hours}h {remaining_minutes}m" if remaining_minutes else f"{hours}h"
+
+
+def parse_incident_time(value):
+    if not value:
+        return None
+    text = str(value)
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%H:%M:%S"):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def grouped_timeline_sections(incident):
+    grouped = {section: [] for section in TIMELINE_SECTIONS}
+    for entry in incident.get("timeline", []):
+        add_timeline_entry(grouped, display_timeline_entry(entry, incident))
+
+    for note in incident.get("notes", []):
+        add_timeline_entry(
+            grouped,
+            timeline_entry(
+                time=note.get("time", ""),
+                summary="Analyst Note Added",
+                detail=note.get("note", ""),
+                section="Analyst actions",
+            ),
+        )
+
+    for item in incident.get("history", []):
+        if item.get("action") == "note":
+            continue
+        add_timeline_entry(
+            grouped,
+            timeline_entry(
+                time=item.get("time", ""),
+                summary=history_action_label(item.get("action", "")),
+                detail=item.get("message", ""),
+                section="Analyst actions",
+            ),
+        )
+
+    return [{"name": section, "entries": grouped[section]} for section in TIMELINE_SECTIONS]
+
+
+def add_timeline_entry(grouped, entry):
+    grouped[entry["section"]].append(entry)
+
+
+def timeline_entry(time, summary, detail, section):
+    return {
+        "time": time or "",
+        "summary": summary,
+        "detail": detail or "",
+        "section": section,
+    }
+
+
+def display_timeline_entry(entry, incident):
+    event, time, detail = timeline_entry_fields(entry)
+    section = timeline_section_for_event(event, incident.get("alert_type", ""))
+
+    return timeline_entry(
+        time=time or incident.get("start", ""),
+        summary=event_label(event),
+        detail=detail,
+        section=section,
+    )
+
+
+def timeline_entry_fields(entry):
+    if not isinstance(entry, dict):
+        event = str(entry)
+        time = event if ":" in event else ""
+        return event, time, ""
+
+    event = entry.get("event") or entry.get("type") or entry.get("action") or "event"
+    time = entry.get("time") or entry.get("timestamp") or ""
+    detail = entry.get("detail") or entry.get("message") or ""
+    return event, time, detail
+
+
+def event_label(event):
+    normalized = str(event or "").strip()
+    key = normalized.lower()
+    if key in TIMELINE_EVENT_LABELS:
+        return TIMELINE_EVENT_LABELS[key]
+    return normalized.replace("_", " ").title() if normalized else "Timeline event observed"
+
+
+def history_action_label(action):
+    return HISTORY_ACTION_LABELS.get(action, str(action).replace("_", " ").title())
+
+
+def timeline_section_for_event(event, alert_type):
+    combined = f"{event} {alert_type}".lower()
+    if any(token in combined for token in ("sudo", "privilege", "escalation", "root")):
+        return "Privilege escalation"
+    if any(token in combined for token in ("persistence", "cron", "authorized_keys", "service")):
+        return "Persistence"
+    if any(token in combined for token in ("lateral", "session_hijack", "ssh_lateral")):
+        return "Lateral movement"
+    if any(token in combined for token in ("exfil", "transfer", "download", "upload")):
+        return "Exfiltration"
+    return "Authentication"
 
 
 def add_recurrence_context(incidents, connection=None):
@@ -701,22 +891,25 @@ def related_cases_for_incident(connection, incident):
         SELECT id, ip, user, alert_type, severity, status, last_update
         FROM incidents
         WHERE id != ?
-          AND (ip = ? OR user = ?)
         ORDER BY last_update DESC, id DESC
         """,
-        (incident["id"], incident["ip"], incident["user"]),
+        (incident["id"],),
     ).fetchall()
 
     related_cases = []
     for row in rows:
         related = dict(row)
+        relation_types = related_case_relation_types(incident, related)
+        if not relation_types:
+            continue
         related_cases.append(
             {
                 "id": related["id"],
                 "alert_type": related["alert_type"],
                 "severity": related["severity"],
                 "status": related["status"],
-                "relation": related_case_relation(incident, related),
+                "relation": related_case_relation_label(relation_types),
+                "relation_types": relation_types,
             }
         )
 
@@ -724,13 +917,73 @@ def related_cases_for_incident(connection, incident):
 
 
 def related_case_relation(incident, related):
-    same_ip = related["ip"] == incident["ip"]
-    same_user = related["user"] == incident["user"]
-    if same_ip and same_user:
-        return "Same IP + User"
-    if same_ip:
-        return "Same IP"
-    return "Same User"
+    relation_types = related_case_relation_types(incident, related)
+    return related_case_relation_label(relation_types) if relation_types else RELATED_UNRELATED
+
+
+def related_case_relation_types(incident, related):
+    relation_types = []
+    if related["ip"] == incident["ip"]:
+        relation_types.append(RELATED_SAME_IP)
+    if related["user"] == incident["user"]:
+        relation_types.append(RELATED_SAME_USER)
+
+    incident_alert_type = incident.get("alert_type")
+    related_alert_type = related.get("alert_type")
+    if bool(incident_alert_type and related_alert_type) and (
+        alert_family(related_alert_type) == alert_family(incident_alert_type)
+    ):
+        relation_types.append(RELATED_SAME_ALERT_FAMILY)
+    return relation_types
+
+
+def related_case_relation_label(relation_types):
+    labels = []
+    relation_set = set(relation_types)
+    if {RELATED_SAME_IP, RELATED_SAME_USER}.issubset(relation_set):
+        labels.append("Same IP + User")
+    elif RELATED_SAME_IP in relation_set:
+        labels.append(RELATED_SAME_IP)
+    elif RELATED_SAME_USER in relation_set:
+        labels.append(RELATED_SAME_USER)
+
+    if RELATED_SAME_ALERT_FAMILY in relation_set:
+        labels.append(RELATED_SAME_ALERT_FAMILY)
+    return " + ".join(labels)
+
+
+def grouped_related_cases(related_cases):
+    groups = {
+        "same_ip": [],
+        "same_user": [],
+        "same_alert_family": [],
+    }
+    for related in related_cases:
+        relation_types = set(related.get("relation_types", []))
+        if RELATED_SAME_IP in relation_types:
+            groups["same_ip"].append(related)
+        if RELATED_SAME_USER in relation_types:
+            groups["same_user"].append(related)
+        if RELATED_SAME_ALERT_FAMILY in relation_types:
+            groups["same_alert_family"].append(related)
+    return groups
+
+
+def alert_family(alert_type):
+    family = str(alert_type or "")
+    if family.startswith("SSH_BRUTE_FORCE") or family in {"SSH_PASSWORD_SPRAY", "INVALID_USER_SPRAY"}:
+        return "SSH_AUTHENTICATION"
+    if family.startswith("DATA_EXFILTRATION") or "EXFILTRATION" in family:
+        return "EXFILTRATION"
+    if family.startswith("LATERAL_MOVEMENT") or family == "POSSIBLE_SESSION_HIJACK":
+        return "LATERAL_MOVEMENT"
+    if family in {"PRIVILEGE_ESCALATION", "REPEATED_SUDO_FAILURES", "HOST_COMPROMISE_CRITICAL"}:
+        return "PRIVILEGE_ESCALATION"
+    if family in {"PORT_SCAN", "MULTI_STAGE_INTRUSION"}:
+        return "RECONNAISSANCE"
+    if family in {"SUSPICIOUS_LOGIN_NEW_IP", "UNUSUAL_LOGIN_TIME"}:
+        return "LOGIN_ANOMALY"
+    return family
 
 
 def add_watchlist_context(incidents):

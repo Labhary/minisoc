@@ -49,6 +49,9 @@
 <div><dt>Owner</dt><dd>{{ incident.owner or "Unassigned" }}</dd></div>
 <div><dt>User</dt><dd>{{ incident.user }}</dd></div>
 <div><dt>IP</dt><dd>{{ incident.ip }}</dd></div>
+<div><dt>First Seen</dt><dd>{{ incident.first_seen }}</dd></div>
+<div><dt>Last Seen</dt><dd>{{ incident.last_seen }}</dd></div>
+<div><dt>Duration</dt><dd>{{ incident.duration_label }}</dd></div>
 <div><dt>Recommendation</dt><dd>{{ incident.recommendation }}</dd></div>
 <div><dt>Disposition</dt><dd><span class="disposition-badge {{ incident.disposition|lower|replace('_','-') }}">{{ incident.disposition }}</span></dd></div>
 <div><dt>Resolution Reason</dt><dd>{{ incident.resolution_reason }}</dd></div>
@@ -70,6 +73,20 @@
 <div><dt>Attempts</dt><dd>{{ incident.attempts }}</dd></div>
 <div><dt>Window</dt><dd>{{ incident.start }} - {{ incident.end }}</dd></div>
 </dl>
+</article>
+
+<article class="panel">
+<div class="panel-heading">
+<h2>IOC Quick Copy</h2>
+</div>
+<div class="ioc-copy-list">
+{% for ioc in incident.ioc_values %}
+<button type="button" class="ioc-copy-btn" data-copy-value="{{ ioc.value }}" {% if not ioc.value %}disabled{% endif %}>
+<span>{{ ioc.label }}</span>
+<strong>{{ ioc.value or "Unavailable" }}</strong>
+</button>
+{% endfor %}
+</div>
 </article>
 </div>
 </section>
@@ -120,20 +137,60 @@
 <div class="support-grid">
 <article class="panel">
 <div class="panel-heading">
-<h2>Related Cases</h2>
+<h2>Related Incidents</h2>
+<span>Related Cases</span>
 </div>
 
-<ol class="timeline">
-{% for related in incident.related_cases %}
+<div class="related-groups">
+<section>
+<h3>Same IP</h3>
+<ol class="timeline compact">
+{% for related in incident.related_case_groups.same_ip %}
 <li>
 <strong><a href="{{ url_for('incident_detail', case_id=related.id) }}">{{ related.id }}</a></strong>
 <span>{{ related.alert_type }} · {{ related.severity }} · {{ related.status }}</span>
 <span class="activity-meta">{{ related.relation }}</span>
 </li>
 {% else %}
-<li class="empty">No related cases found.</li>
+<li class="empty">No same IP incidents.</li>
 {% endfor %}
 </ol>
+</section>
+
+<section>
+<h3>Same User</h3>
+<ol class="timeline compact">
+{% for related in incident.related_case_groups.same_user %}
+<li>
+<strong><a href="{{ url_for('incident_detail', case_id=related.id) }}">{{ related.id }}</a></strong>
+<span>{{ related.alert_type }} · {{ related.severity }} · {{ related.status }}</span>
+<span class="activity-meta">{{ related.relation }}</span>
+</li>
+{% else %}
+<li class="empty">No same user incidents.</li>
+{% endfor %}
+</ol>
+</section>
+
+<section>
+<h3>Same Alert Family</h3>
+<ol class="timeline compact">
+{% for related in incident.related_case_groups.same_alert_family %}
+<li>
+<strong><a href="{{ url_for('incident_detail', case_id=related.id) }}">{{ related.id }}</a></strong>
+<span>{{ related.alert_type }} · {{ related.severity }} · {{ related.status }}</span>
+<span class="activity-meta">{{ related.relation }}</span>
+</li>
+{% else %}
+<li class="empty">No same alert family incidents.</li>
+{% endfor %}
+</ol>
+</section>
+
+{% if not incident.related_cases %}
+<p class="empty related-empty">No related cases found.</p>
+{% endif %}
+</div>
 </article>
 
 <article class="panel">
@@ -287,27 +344,9 @@
 </section>
 
 <section class="tab-panel" id="panel-activity" role="tabpanel" aria-labelledby="tab-activity" data-tab-panel="activity" hidden>
-<div class="support-grid">
 <article class="panel">
 <div class="panel-heading">
-<h2>Analyst Notes</h2>
-</div>
-
-<ol class="timeline">
-{% for item in incident.notes %}
-<li>
-<time>{{ item.time }}</time>
-<span>{{ item.note }}</span>
-</li>
-{% else %}
-<li class="empty">No notes yet.</li>
-{% endfor %}
-</ol>
-</article>
-
-<article class="panel">
-<div class="panel-heading">
-<h2>Incident Activity</h2>
+<h2>Incident Activity Timeline</h2>
 </div>
 
 <div class="activity-summary">
@@ -321,31 +360,27 @@
 </div>
 </div>
 
+<div class="timeline-sections">
+{% for section in incident.timeline_sections %}
+<section class="timeline-section">
+<h3>{{ section.name }}</h3>
 <ol class="timeline">
-{% for item in incident.history %}
+{% for item in section.entries %}
 <li>
 <time>{{ item.time }}</time>
-<strong class="activity-action">
-{% if item.action == "created" %}Incident Created
-{% elif item.action == "updated" %}Incident Updated
-{% elif item.action == "owner_changed" %}Owner Changed
-{% elif item.action == "severity_changed" %}Severity Changed
-{% elif item.action == "disposition_changed" %}Disposition Changed
-{% elif item.action == "resolved" %}Resolved
-{% elif item.action == "reopened" %}Reopened
-{% elif item.action == "note" %}Analyst Note
-{% else %}{{ item.action|replace("_", " ")|title }}
+<strong class="activity-action">{{ item.summary }}</strong>
+{% if item.detail %}
+<span>{{ item.detail }}</span>
 {% endif %}
-</strong>
-<span>{{ item.message }}</span>
-<span class="activity-meta">{{ item.status }} · {{ item.severity }}</span>
 </li>
 {% else %}
-<li class="empty">No lifecycle activity yet.</li>
+<li class="empty">No events in this section.</li>
 {% endfor %}
 </ol>
-</article>
+</section>
+{% endfor %}
 </div>
+</article>
 </section>
 </div>
 </section>
@@ -373,6 +408,20 @@ function activateIncidentTab(tabName) {
 tabButtons.forEach(button => {
   button.addEventListener("click", () => {
     activateIncidentTab(button.dataset.tabTarget);
+  });
+});
+
+document.querySelectorAll("[data-copy-value]").forEach(button => {
+  button.addEventListener("click", async () => {
+    const value = button.dataset.copyValue;
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      button.classList.add("copied");
+      window.setTimeout(() => button.classList.remove("copied"), 1200);
+    } catch (error) {
+      console.warn("IOC copy failed", error);
+    }
   });
 });
 </script>

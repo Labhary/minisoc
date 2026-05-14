@@ -801,6 +801,10 @@ tr:last-child td {
   grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
 }
 
+.overview-grid .summary-panel {
+  grid-row: span 2;
+}
+
 .summary-list {
   margin: 0;
   padding: 8px 18px 18px;
@@ -922,6 +926,80 @@ button {
 .activity-meta {
   color: #94a3b8;
   font-size: 12px;
+}
+
+.ioc-copy-list,
+.related-groups,
+.timeline-sections {
+  display: grid;
+  gap: 10px;
+  padding: 12px 18px 18px;
+}
+
+.ioc-copy-btn {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  border: 1px solid var(--line);
+  background: #111827;
+  color: var(--text);
+  text-align: left;
+}
+
+.ioc-copy-btn span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.ioc-copy-btn strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.ioc-copy-btn:not(:disabled):hover,
+.ioc-copy-btn.copied {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+.ioc-copy-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.related-groups section,
+.timeline-section {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(17, 24, 39, 0.34);
+}
+
+.related-groups h3,
+.timeline-section h3 {
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.related-groups .timeline,
+.timeline-section .timeline {
+  padding: 0 12px;
+}
+
+.related-empty {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
 }
 
 .resolve-btn {
