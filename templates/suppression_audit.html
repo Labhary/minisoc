@@ -35,51 +35,49 @@
 </article>
 </section>
 
-<section class="grid">
+<section class="grid soc-fullwidth">
 <article class="panel">
 <div class="panel-heading">
 <h2>Rule Lifecycle</h2>
 </div>
 
 <div class="table-wrap">
-<table>
+<table class="compact-ops-table">
 <thead>
 <tr>
 <th>ID</th>
-<th>Rule ID</th>
 <th>Action</th>
-<th>Alert Type</th>
-<th>User</th>
-<th>IP</th>
+<th>Rule / Scope</th>
 <th>Reason</th>
-<th>Expires</th>
-<th>Source Incident</th>
-<th>Created</th>
+<th>Lifecycle</th>
+<th>Source</th>
 </tr>
 </thead>
 <tbody>
 {% for entry in entries %}
 <tr>
 <td>{{ entry.id }}</td>
-<td>{{ entry.rule_id or "-" }}</td>
 <td>{{ entry.action }}</td>
-<td>{{ entry.alert_type }}</td>
-<td>{{ entry.user }}</td>
-<td>{{ entry.ip }}</td>
-<td>{{ entry.reason or "-" }}</td>
-<td>{{ entry.expires_at or "Never" }}</td>
-<td>
+<td title="Rule ID: {{ entry.rule_id or '-' }} | Alert Type: {{ entry.alert_type }} | User: {{ entry.user }} | IP: {{ entry.ip }}">
+<strong>{{ entry.alert_type }}</strong>
+<span class="compact-subtext">Rule {{ entry.rule_id or "-" }} · {{ entry.user }} / {{ entry.ip }}</span>
+</td>
+<td class="compact-note" title="{{ entry.reason or '-' }}">{{ entry.reason or "-" }}</td>
+<td title="Created: {{ entry.created_at }} | Expires: {{ entry.expires_at or 'Never' }}">
+<strong>{{ entry.expires_at or "Never" }}</strong>
+<span class="compact-subtext">Created {{ entry.created_at }}</span>
+</td>
+<td title="Source Incident: {{ entry.source_incident_id or '-' }}">
 {% if entry.source_incident_id %}
 <a href="{{ url_for('incident_detail', case_id=entry.source_incident_id) }}">{{ entry.source_incident_id }}</a>
 {% else %}
 -
 {% endif %}
 </td>
-<td>{{ entry.created_at }}</td>
 </tr>
 {% else %}
 <tr>
-<td colspan="10">No suppression audit entries yet.</td>
+<td colspan="6">No suppression audit entries yet.</td>
 </tr>
 {% endfor %}
 </tbody>

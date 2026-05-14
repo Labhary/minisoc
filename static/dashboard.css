@@ -378,6 +378,10 @@ h2 {
   align-items: start;
 }
 
+.grid.soc-fullwidth {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .stack {
   display: grid;
   gap: 16px;
@@ -444,6 +448,83 @@ th {
 
 td {
   font-size: 14px;
+}
+
+#incidentTable th,
+#incidentTable td {
+  padding: 9px 8px;
+  font-size: 13px;
+}
+
+#incidentTable .recommendation-cell {
+  max-width: 170px;
+  min-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#incidentTable .triage {
+  max-width: 132px;
+  white-space: nowrap;
+}
+
+#incidentTable .context-cell {
+  max-width: 190px;
+  min-width: 160px;
+}
+
+#incidentTable .context-cell span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#incidentTable .context-main {
+  color: var(--text);
+  font-weight: 800;
+}
+
+#incidentTable .context-sub,
+#incidentTable .context-watchlist {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#incidentTable .context-watchlist {
+  color: var(--cyan);
+}
+
+.compact-ops-table th,
+.compact-ops-table td {
+  padding: 10px 12px;
+  white-space: normal;
+}
+
+.compact-ops-table td {
+  vertical-align: top;
+}
+
+.compact-ops-table strong,
+.compact-ops-table span {
+  display: block;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compact-ops-table .compact-subtext {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.compact-ops-table .compact-note {
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .priority-cell {

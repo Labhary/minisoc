@@ -35,25 +35,20 @@
 </article>
 </section>
 
-<section class="grid">
+<section class="grid soc-fullwidth">
 <article class="panel">
 <div class="panel-heading">
 <h2>Suppressed Alert Log</h2>
 </div>
 
 <div class="table-wrap">
-<table>
+<table class="compact-ops-table">
 <thead>
 <tr>
 <th>ID</th>
-<th>Alert Type</th>
-<th>Severity</th>
-<th>User</th>
-<th>IP</th>
-<th>Timestamp</th>
-<th>Rule ID</th>
-<th>Reason</th>
-<th>Rule Expires</th>
+<th>Alert</th>
+<th>Scope</th>
+<th>Rule</th>
 <th>Source Incident</th>
 </tr>
 </thead>
@@ -61,15 +56,20 @@
 {% for alert in alerts %}
 <tr>
 <td>{{ alert.id }}</td>
-<td>{{ alert.alert_type }}</td>
-<td>{{ alert.severity }}</td>
-<td>{{ alert.user }}</td>
-<td>{{ alert.ip }}</td>
-<td>{{ alert.timestamp }}</td>
-<td>{{ alert.suppression_rule_id or "-" }}</td>
-<td>{{ alert.suppression_rule_reason or "-" }}</td>
-<td>{{ alert.suppression_rule_expires_at or "Never" }}</td>
-<td>
+<td title="Alert Type: {{ alert.alert_type }} | Severity: {{ alert.severity }} | Timestamp: {{ alert.timestamp }}">
+<strong>{{ alert.alert_type }}</strong>
+<span class="compact-subtext">{{ alert.severity }} · {{ alert.timestamp }}</span>
+</td>
+<td title="User: {{ alert.user }} | IP: {{ alert.ip }}">
+<strong>{{ alert.user }}</strong>
+<span class="compact-subtext">{{ alert.ip }}</span>
+</td>
+<td class="compact-note" title="Rule ID: {{ alert.suppression_rule_id or '-' }} | Reason: {{ alert.suppression_rule_reason or '-' }} | Expires: {{ alert.suppression_rule_expires_at or 'Never' }}">
+<strong>Rule {{ alert.suppression_rule_id or "-" }}</strong>
+<span class="compact-subtext">{{ alert.suppression_rule_reason or "-" }}</span>
+<span class="compact-subtext">Expires {{ alert.suppression_rule_expires_at or "Never" }}</span>
+</td>
+<td title="Source Incident: {{ alert.source_incident_id or '-' }}">
 {% if alert.source_incident_id %}
 <a href="{{ url_for('incident_detail', case_id=alert.source_incident_id) }}">{{ alert.source_incident_id }}</a>
 {% else %}
@@ -79,7 +79,7 @@
 </tr>
 {% else %}
 <tr>
-<td colspan="10">No suppressed alerts yet.</td>
+<td colspan="5">No suppressed alerts yet.</td>
 </tr>
 {% endfor %}
 </tbody>

@@ -996,10 +996,15 @@ class BackendHardeningTests(unittest.TestCase):
 
         html = page_response.get_data(as_text=True)
         self.assertEqual(page_response.status_code, 200)
-        self.assertIn("<th>MITRE</th>", html)
+        self.assertIn("<th>Context</th>", html)
+        self.assertNotIn("<th>MITRE</th>", html)
+        self.assertNotIn("<th>Alert</th>", html)
+        self.assertNotIn("<th>User</th>", html)
+        self.assertNotIn("<th>IP</th>", html)
+        self.assertNotIn("<th>Watchlist</th>", html)
         self.assertIn("T1110", html)
         self.assertIn("Brute Force", html)
-        self.assertIn('["Case", "Summary", "Priority", "Status", "Severity", "Triage", "Recommendation", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"]', html)
+        self.assertIn('["Case", "Summary", "Priority", "Status", "Severity", "Triage", "Owner", "Context", "Updated", "Recommendation", "Disposition", "Seen", "SLA"]', html)
 
         payload = data_response.get_json()
         self.assertEqual(payload["incidents"][0]["mitre"]["tactic"], "Credential Access")
@@ -1253,8 +1258,9 @@ class BackendHardeningTests(unittest.TestCase):
 
         html = response.get_data(as_text=True)
         self.assertEqual(response.status_code, 200)
-        self.assertIn("<th>Watchlist</th>", html)
-        self.assertIn(">IP: 203.0.113.10</td>", html)
+        self.assertIn("<th>Context</th>", html)
+        self.assertNotIn("<th>Watchlist</th>", html)
+        self.assertIn('class="context-watchlist">IP: 203.0.113.10</span>', html)
         self.assertIn("incident.watchlist.label", html)
 
     def test_validation_matrix_page_loads_with_current_detection_scenarios(self):
@@ -1891,21 +1897,28 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertIn('id="dispositionFilter"', html)
         self.assertIn("<th>Triage</th>", html)
         self.assertIn("<th>Disposition</th>", html)
-        self.assertIn('class="triage">NEEDS_REVIEW</td>', html)
+        self.assertIn('class="triage" data-triage-value="NEEDS_REVIEW" title="NEEDS_REVIEW"', html)
+        self.assertIn("Needs Review", html)
+        self.assertIn("Likely True Positive", html)
+        self.assertIn("Likely False Positive", html)
+        self.assertIn('class="recommendation-cell"', html)
+        self.assertIn("shortRecommendation(incident.recommendation || incident.triage_recommendation)", html)
+        self.assertIn("<th>Context</th>", html)
         self.assertIn('class="disposition">FALSE_POSITIVE</td>', html)
         self.assertIn('localStorage.setItem("soc_disposition", dispositionFilter.value)', html)
         self.assertIn('dispositionFilter.value = localStorage.getItem("soc_disposition") || ""', html)
         self.assertIn('row.querySelector(".disposition").innerText.trim()', html)
         self.assertIn('dispositionFilter.addEventListener("change", filterRows)', html)
-        self.assertIn('["triage", incident.triage_recommendation]', html)
-        self.assertIn('["disposition", incident.disposition]', html)
+        self.assertIn('triageLabel(incident.triage_recommendation)', html)
+        self.assertIn('triageCell.dataset.triageValue = incident.triage_recommendation', html)
+        self.assertIn("dispositionCell.textContent = incident.disposition", html)
         self.assertEqual(html.count('const dispositionFilter = document.getElementById("dispositionFilter");'), 1)
         self.assertEqual(
             html.count("const visible = searchMatch && ownerMatch && statusMatch && severityMatch && dispositionMatch;"),
             1,
         )
         self.assertEqual(
-            html.count('const headers = ["Case", "Summary", "Priority", "Status", "Severity", "Triage", "Recommendation", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"];'),
+            html.count('const headers = ["Case", "Summary", "Priority", "Status", "Severity", "Triage", "Owner", "Context", "Updated", "Recommendation", "Disposition", "Seen", "SLA"];'),
             1,
         )
 

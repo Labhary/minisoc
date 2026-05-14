@@ -45,24 +45,21 @@ color:white;
 </article>
 </section>
 
-<section class="grid">
+<section class="grid soc-fullwidth">
 <article class="panel">
 <div class="panel-heading">
 <h2>Active Blind Spots</h2>
 </div>
 
 <div class="table-wrap">
-<table>
+<table class="compact-ops-table">
 <thead>
 <tr>
 <th>ID</th>
-<th>Alert Type</th>
-<th>User</th>
-<th>IP</th>
-<th>Created</th>
+<th>Rule</th>
+<th>Scope</th>
+<th>Window</th>
 <th>Reason</th>
-<th>Expires</th>
-<th>Status</th>
 <th>Source Incident</th>
 <th>Action</th>
 </tr>
@@ -71,13 +68,19 @@ color:white;
 {% for rule in rules %}
 <tr>
 <td>{{ rule.id }}</td>
-<td>{{ rule.alert_type }}</td>
-<td>{{ rule.user }}</td>
-<td>{{ rule.ip }}</td>
-<td>{{ rule.created_at }}</td>
-<td>{{ rule.reason or "-" }}</td>
-<td>{{ rule.expires_at or "Never" }}</td>
-<td>{{ rule.status }}</td>
+<td title="Alert Type: {{ rule.alert_type }} | Status: {{ rule.status }}">
+<strong>{{ rule.alert_type }}</strong>
+<span class="compact-subtext">{{ rule.status }}</span>
+</td>
+<td title="User: {{ rule.user }} | IP: {{ rule.ip }}">
+<strong>{{ rule.user }}</strong>
+<span class="compact-subtext">{{ rule.ip }}</span>
+</td>
+<td title="Created: {{ rule.created_at }} | Expires: {{ rule.expires_at or 'Never' }}">
+<strong>{{ rule.expires_at or "Never" }}</strong>
+<span class="compact-subtext">Created {{ rule.created_at }}</span>
+</td>
+<td class="compact-note" title="{{ rule.reason or '-' }}">{{ rule.reason or "-" }}</td>
 <td>
 {% if rule.source_incident_id %}
 <a href="{{ url_for('incident_detail', case_id=rule.source_incident_id) }}">{{ rule.source_incident_id }}</a>
@@ -93,7 +96,7 @@ color:white;
 </tr>
 {% else %}
 <tr>
-<td colspan="10">No suppression rules are active.</td>
+<td colspan="7">No suppression rules are active.</td>
 </tr>
 {% endfor %}
 </tbody>

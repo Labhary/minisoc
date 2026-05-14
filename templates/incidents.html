@@ -126,6 +126,31 @@
       incidentCount.textContent = `${visible} visible / ${total} cases`;
     }
 
+    function triageLabel(value) {
+      const labels = {
+        LIKELY_TRUE_POSITIVE: "Likely True Positive",
+        LIKELY_FALSE_POSITIVE: "Likely False Positive",
+        NEEDS_REVIEW: "Needs Review"
+      };
+      return labels[value] || value || "Needs Review";
+    }
+
+    function shortRecommendation(value) {
+      const text = value || "";
+      if (text.length <= 84) return text;
+      return `${text.slice(0, 81).trimEnd()}...`;
+    }
+
+    function contextTitle(incident) {
+      return [
+        `Alert: ${incident.alert_type}`,
+        `MITRE: ${incident.mitre.technique_id} ${incident.mitre.technique_name}`,
+        `User: ${incident.user}`,
+        `IP: ${incident.ip}`,
+        `Watchlist: ${incident.watchlist.label}`
+      ].join(" | ");
+    }
+
     function appendIncidentCells(row, incident) {
       const caseCell = document.createElement("td");
       const link = document.createElement("a");
@@ -147,37 +172,69 @@
       priorityCell.append(priorityLabel, priorityScore);
       row.appendChild(priorityCell);
 
-      [
-        ["status", incident.status],
-        ["severity", incident.severity],
-        ["triage", incident.triage_recommendation],
-        ["", incident.recommendation || incident.triage_recommendation],
-        ["disposition", incident.disposition],
-        ["owner", incident.owner || "Unassigned"],
-        ["", incident.alert_type],
-        ["", `${incident.mitre.technique_id} · ${incident.mitre.technique_name}`],
-        ["user", incident.user],
-        ["ip", incident.ip],
-        ["", incident.recurrence.seen_before ? "Repeat" : "New"],
-        ["", incident.watchlist.label],
-      ].forEach(([className, value]) => {
-        const cell = document.createElement("td");
-        if (className) cell.className = className;
-        if (className === "severity") {
-          cell.classList.add(`severity-${value.toLowerCase()}`);
-        }
-        cell.textContent = value;
-        row.appendChild(cell);
-      });
+      const statusCell = document.createElement("td");
+      statusCell.className = "status";
+      statusCell.textContent = incident.status;
+      row.appendChild(statusCell);
 
+      const severityCell = document.createElement("td");
+      severityCell.className = `severity severity-${incident.severity.toLowerCase()}`;
+      severityCell.textContent = incident.severity;
+      row.appendChild(severityCell);
+
+      const triageCell = document.createElement("td");
+      triageCell.className = "triage";
+      triageCell.dataset.triageValue = incident.triage_recommendation;
+      triageCell.title = incident.triage_recommendation;
+      triageCell.textContent = triageLabel(incident.triage_recommendation);
+      row.appendChild(triageCell);
+
+      const ownerCell = document.createElement("td");
+      ownerCell.className = "owner";
+      ownerCell.textContent = incident.owner || "Unassigned";
+      row.appendChild(ownerCell);
+
+      const contextCell = document.createElement("td");
+      contextCell.className = "context-cell";
+      contextCell.title = contextTitle(incident);
+      const contextMain = document.createElement("span");
+      contextMain.className = "context-main";
+      contextMain.textContent = `${incident.alert_type} · ${incident.mitre.technique_id}`;
+      const contextSub = document.createElement("span");
+      contextSub.className = "context-sub";
+      contextSub.textContent = `${incident.user} / ${incident.ip}`;
+      contextCell.append(contextMain, contextSub);
+      if (incident.watchlist.is_watchlisted) {
+        const contextWatchlist = document.createElement("span");
+        contextWatchlist.className = "context-watchlist";
+        contextWatchlist.textContent = incident.watchlist.label;
+        contextCell.appendChild(contextWatchlist);
+      }
+      row.appendChild(contextCell);
+
+      const seenCell = document.createElement("td");
+      seenCell.textContent = incident.recurrence.seen_before ? "Repeat" : "New";
       const slaCell = document.createElement("td");
       slaCell.className = `sla ${incident.sla_class}`;
       slaCell.textContent = incident.age_label;
-      row.appendChild(slaCell);
 
       const updatedCell = document.createElement("td");
       updatedCell.textContent = incident.last_update;
       row.appendChild(updatedCell);
+
+      const recommendationCell = document.createElement("td");
+      recommendationCell.className = "recommendation-cell";
+      recommendationCell.title = incident.recommendation || incident.triage_recommendation || "";
+      recommendationCell.textContent = shortRecommendation(incident.recommendation || incident.triage_recommendation);
+      row.appendChild(recommendationCell);
+
+      const dispositionCell = document.createElement("td");
+      dispositionCell.className = "disposition";
+      dispositionCell.textContent = incident.disposition;
+      row.appendChild(dispositionCell);
+
+      row.appendChild(seenCell);
+      row.appendChild(slaCell);
     }
 
     function renderIncidents(incidents, selectedIds = new Set()) {
@@ -259,7 +316,7 @@
     }
 
     function visibleCsvRows() {
-      const headers = ["Case", "Summary", "Priority", "Status", "Severity", "Triage", "Recommendation", "Disposition", "Owner", "Alert", "MITRE", "User", "IP", "Seen", "Watchlist", "SLA", "Updated"];
+      const headers = ["Case", "Summary", "Priority", "Status", "Severity", "Triage", "Owner", "Context", "Updated", "Recommendation", "Disposition", "Seen", "SLA"];
       const rows = Array.from(document.querySelectorAll("#incidentTable tbody tr"))
         .filter(row => !row.hidden)
         .map(row => Array.from(row.cells).slice(1).map(cell => cell.innerText.trim()));

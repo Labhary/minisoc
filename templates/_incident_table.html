@@ -12,20 +12,18 @@
         <th>Severity</th>
         {% if not compact %}
         <th>Triage</th>
-        <th>Recommendation</th>
-        <th>Disposition</th>
         {% endif %}
         <th>Owner</th>
-        <th>Alert</th>
         {% if not compact %}
-        <th>MITRE</th>
-        <th>User</th>
-        <th>IP</th>
-        <th>Seen</th>
-        <th>Watchlist</th>
-        <th>SLA</th>
+        <th>Context</th>
         {% endif %}
         <th>Updated</th>
+        {% if not compact %}
+        <th>Recommendation</th>
+        <th>Disposition</th>
+        <th>Seen</th>
+        <th>SLA</th>
+        {% endif %}
       </tr>
     </thead>
     <tbody id="{{ tbody_id }}">
@@ -40,21 +38,27 @@
         <td class="status">{{ incident.status }}</td>
         <td class="severity severity-{{ incident.severity|lower }}">{{ incident.severity }}</td>
         {% if not compact %}
-        <td class="triage">{{ incident.triage_recommendation }}</td>
-        <td>{{ incident.recommendation }}</td>
-        <td class="disposition">{{ incident.disposition }}</td>
+        <td class="triage" data-triage-value="{{ incident.triage_recommendation }}" title="{{ incident.triage_recommendation }}">
+          {% if incident.triage_recommendation == "LIKELY_TRUE_POSITIVE" %}Likely True Positive{% elif incident.triage_recommendation == "LIKELY_FALSE_POSITIVE" %}Likely False Positive{% else %}Needs Review{% endif %}
+        </td>
         {% endif %}
         <td class="owner">{{ incident.owner or "Unassigned" }}</td>
-        <td>{{ incident.alert_type }}</td>
         {% if not compact %}
-        <td>{{ incident.mitre.technique_id }} · {{ incident.mitre.technique_name }}</td>
-        <td class="user">{{ incident.user }}</td>
-        <td class="ip">{{ incident.ip }}</td>
-        <td>{{ "Repeat" if incident.recurrence.seen_before else "New" }}</td>
-        <td>{{ incident.watchlist.label }}</td>
-        <td class="sla {{ incident.sla_class }}">{{ incident.age_label }}</td>
+        <td class="context-cell" title="Alert: {{ incident.alert_type }} | MITRE: {{ incident.mitre.technique_id }} {{ incident.mitre.technique_name }} | User: {{ incident.user }} | IP: {{ incident.ip }} | Watchlist: {{ incident.watchlist.label }}">
+          <span class="context-main">{{ incident.alert_type }} · {{ incident.mitre.technique_id }}</span>
+          <span class="context-sub">{{ incident.user }} / {{ incident.ip }}</span>
+          {% if incident.watchlist.is_watchlisted %}
+          <span class="context-watchlist">{{ incident.watchlist.label }}</span>
+          {% endif %}
+        </td>
         {% endif %}
         <td>{{ incident.last_update }}</td>
+        {% if not compact %}
+        <td class="recommendation-cell" title="{{ incident.recommendation }}">{{ incident.recommendation|truncate(84, True, "...") }}</td>
+        <td class="disposition">{{ incident.disposition }}</td>
+        <td>{{ "Repeat" if incident.recurrence.seen_before else "New" }}</td>
+        <td class="sla {{ incident.sla_class }}">{{ incident.age_label }}</td>
+        {% endif %}
       </tr>
       {% endfor %}
     </tbody>
