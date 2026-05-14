@@ -10,6 +10,7 @@ from flask import Response
 from core import alert as alert_store
 from core import incident as incident_service
 from core import incident_store
+from validation_scenarios import validation_matrix_scenarios, validation_matrix_summary
 
 app = Flask(__name__)
 
@@ -279,7 +280,9 @@ def suppressed_alerts():
 
 @app.route("/validation-matrix")
 def validation_matrix():
-    return render_template("validation_matrix.html")
+    scenarios = validation_matrix_scenarios()
+    summary = validation_matrix_summary(scenarios)
+    return render_template("validation_matrix.html", scenarios=scenarios, summary=summary)
 
 
 @app.route("/watchlist")

@@ -10,29 +10,87 @@
 margin-bottom:16px;
 color:#96a6b8;
 }
+.validation-summary{
+grid-template-columns:repeat(4,minmax(0,1fr));
+}
 .matrix-table td{
 vertical-align:top;
 white-space:normal;
-line-height:1.45;
+line-height:1.35;
 }
-.matrix-table td:nth-child(4),
-.matrix-table td:nth-child(5),
-.matrix-table td:nth-child(6){
-text-align:center;
+.matrix-table th,
+.matrix-table td{
+padding:10px 12px;
+}
+.matrix-table th:nth-child(1){
+min-width:170px;
+}
+.matrix-table th:nth-child(2),
+.matrix-table th:nth-child(3),
+.matrix-table th:nth-child(6),
+.matrix-table th:nth-child(7){
+min-width:220px;
+}
+.matrix-table th:nth-child(4),
+.matrix-table th:nth-child(5){
+min-width:128px;
+}
+.status-badge{
+display:inline-flex;
+align-items:center;
+border:1px solid var(--line);
+border-radius:6px;
+padding:4px 8px;
+font-size:12px;
+font-weight:800;
 white-space:nowrap;
 }
-.check-cell{
-font-size:20px;
-color:#96a6b8;
+.status-pass{
+border-color:rgba(69,212,131,.45);
+background:rgba(69,212,131,.12);
+color:var(--green);
+}
+.status-review{
+border-color:rgba(242,201,76,.5);
+background:rgba(242,201,76,.12);
+color:var(--yellow);
+}
+.status-not-tested{
+border-color:rgba(150,166,184,.45);
+background:rgba(150,166,184,.1);
+color:var(--muted);
+}
+.mitre-cell{
+font-weight:700;
+color:#d8e5f3;
+white-space:nowrap;
 }
 .notes-cell{
-min-width:220px;
 color:#96a6b8;
+}
+.simulation-cell,
+.evidence-cell{
+max-width:320px;
+}
+@media (max-width:900px){
+.validation-summary{
+grid-template-columns:repeat(2,minmax(0,1fr));
+}
+}
+@media (max-width:560px){
+.validation-summary{
+grid-template-columns:1fr;
+}
 }
 </style>
 </head>
 
 <body>
+<div class="app-layout">
+{% with active_page="validation" %}
+{% include "_sidebar.html" %}
+{% endwith %}
+
 <main class="shell">
 
 <header class="topbar">
@@ -46,13 +104,32 @@ color:#96a6b8;
 </header>
 
 <p class="matrix-intro">
-Use this page during the final validation pass to record whether each planned attack path produced the expected MiniSOC signal and evidence.
+Use this page during the final validation pass to plan each attack path and record the signal and evidence analysts should capture. These rows are deterministic demo scenarios, not live detection results.
 </p>
+
+<section class="summary-metrics validation-summary">
+<article class="summary-card">
+<span>Total Scenarios</span>
+<strong>{{ summary.total }}</strong>
+</article>
+<article class="summary-card">
+<span>Passed</span>
+<strong>{{ summary.passed }}</strong>
+</article>
+<article class="summary-card">
+<span>Review</span>
+<strong>{{ summary.review }}</strong>
+</article>
+<article class="summary-card">
+<span>Not Tested</span>
+<strong>{{ summary.not_tested }}</strong>
+</article>
+</section>
 
 <article class="panel">
 <div class="panel-heading">
 <h2>Planned Scenarios</h2>
-<span>Current detections only</span>
+<span>Validation planning matrix</span>
 </div>
 
 <div class="table-wrap">
@@ -60,71 +137,34 @@ Use this page during the final validation pass to record whether each planned at
 <thead>
 <tr>
 <th>Scenario</th>
-<th>Attack tool / method</th>
-<th>Expected MiniSOC alert</th>
-<th>Detected</th>
-<th>Partial</th>
-<th>Missed</th>
-<th>Expected evidence to capture</th>
+<th>Attack command / simulation step</th>
+<th>Expected alert / correlation</th>
+<th>MITRE</th>
+<th>Status</th>
+<th>Evidence to capture</th>
 <th>Notes</th>
 </tr>
 </thead>
 <tbody>
+{% for scenario in scenarios %}
 <tr>
-<td>Port scan</td>
-<td>Nmap TCP scan or equivalent firewall probe burst against the target host.</td>
-<td><strong>PORT_SCAN</strong><br>Severity: HIGH</td>
-<td class="check-cell">[ ]</td>
-<td class="check-cell">[ ]</td>
-<td class="check-cell">[ ]</td>
-<td>Source IP, scanned ports, dashboard incident row, incident detail timeline, raw log lines.</td>
-<td class="notes-cell">Notes:</td>
+<td><strong>{{ scenario.name }}</strong></td>
+<td class="simulation-cell">{{ scenario.simulation }}</td>
+<td>{{ scenario.expected }}</td>
+<td class="mitre-cell">{{ scenario.mitre }}</td>
+<td>
+<span class="status-badge status-{{ scenario.status|lower|replace(' ', '-') }}">{{ scenario.status }}</span>
+</td>
+<td class="evidence-cell">{{ scenario.evidence }}</td>
+<td class="notes-cell">{{ scenario.notes }}</td>
 </tr>
-<tr>
-<td>SSH brute force</td>
-<td>Hydra or repeated SSH failed-password attempts against one account or invalid users.</td>
-<td><strong>SSH_BRUTE_FORCE</strong><br>Severity: HIGH</td>
-<td class="check-cell">[ ]</td>
-<td class="check-cell">[ ]</td>
-<td class="check-cell">[ ]</td>
-<td>Attacker IP, username list or target user, failed attempt count, incident detail timeline, alert payload.</td>
-<td class="notes-cell">Notes:</td>
-</tr>
-<tr>
-<td>Successful login + privilege escalation</td>
-<td>SSH login followed by sudo, su, or equivalent root-command activity captured in auth logs.</td>
-<td><strong>PRIVILEGE_ESCALATION</strong><br>Severity: CRITICAL</td>
-<td class="check-cell">[ ]</td>
-<td class="check-cell">[ ]</td>
-<td class="check-cell">[ ]</td>
-<td>Successful login evidence, elevated command, affected user, dashboard severity, incident detail MITRE section.</td>
-<td class="notes-cell">Notes:</td>
-</tr>
-<tr>
-<td>Suspicious outbound callback / reverse shell</td>
-<td>Reverse-shell-style command such as bash over /dev/tcp, nc -e, socat EXEC, or FIFO/netcat shell pattern in command logs.</td>
-<td><strong>SUSPICIOUS_OUTBOUND_CALLBACK</strong><br>Severity: HIGH</td>
-<td class="check-cell">[ ]</td>
-<td class="check-cell">[ ]</td>
-<td class="check-cell">[ ]</td>
-<td>Command string, user, local source context, callback host/port visible in command, incident detail timeline.</td>
-<td class="notes-cell">Notes:</td>
-</tr>
-<tr>
-<td>Exfiltration simulation</td>
-<td>Repeated scp, rsync, curl, or wget transfer commands within the configured detection window.</td>
-<td><strong>POSSIBLE_DATA_EXFILTRATION</strong><br>Severity: HIGH</td>
-<td class="check-cell">[ ]</td>
-<td class="check-cell">[ ]</td>
-<td class="check-cell">[ ]</td>
-<td>Transfer commands, destination, file path or payload name, alert count, incident detail timeline.</td>
-<td class="notes-cell">Notes:</td>
-</tr>
+{% endfor %}
 </tbody>
 </table>
 </div>
 </article>
 
 </main>
+</div>
 </body>
 </html>

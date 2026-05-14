@@ -25,6 +25,7 @@ from core.parser import reset_state as reset_parser_state
 from detection.engine import reset_state as reset_detectors
 from investigation import correlation
 from investigation.timeline import reset_state as reset_timeline
+from validation_scenarios import validation_matrix_scenarios
 
 
 BASE_TIME = datetime(2026, 5, 13, 9, 0, 0)
@@ -75,6 +76,7 @@ def build_demo_plan():
         "watchlist_entries": 4,
         "suppression_rules": 2,
         "suppressed_alerts": 3,
+        "validation_scenarios": len(validation_matrix_scenarios()),
         "owners": list(OWNERS),
     }
 
@@ -277,6 +279,7 @@ def seed_demo_data():
         "suppression_rules": len(incident.list_suppression_rules()),
         "suppression_audit_entries": len(incident.list_suppression_audit()),
         "suppressed_alerts": len(incident.list_suppressed_alerts()),
+        "validation_scenarios": len(validation_matrix_scenarios()),
         "active_suppression_rule_id": suppressions["active"]["id"],
         "expired_suppression_rule_id": suppressions["expired"]["id"],
     }
