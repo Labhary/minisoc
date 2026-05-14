@@ -313,7 +313,15 @@ def incidents_page():
     with get_connection() as connection:
         incidents = fetch_incidents(connection)
 
-    return render_template("incidents.html", incidents=incidents)
+    page_size_options = [10, 25, 50, 100]
+    default_page_size = 25
+    return render_template(
+        "incidents.html",
+        incidents=incidents[:default_page_size],
+        all_incidents=incidents,
+        page_size_options=page_size_options,
+        default_page_size=default_page_size,
+    )
 
 
 @app.route("/incidents/<case_id>")

@@ -50,7 +50,13 @@
       <article class="panel" id="incident-queue">
         <div class="panel-heading">
           <h2>Incident Queue</h2>
-          <span id="incidentCount">{{ incidents|length }} visible / {{ incidents|length }} cases</span>
+          <span id="incidentCount">
+            {% if all_incidents %}
+            Showing 1–{{ incidents|length }} of {{ all_incidents|length }} visible cases
+            {% else %}
+            Showing 0 of 0 visible cases
+            {% endif %}
+          </span>
         </div>
 
         <div class="bulk-actions">
@@ -58,6 +64,18 @@
           <button type="button" id="bulkAssignOwner">Assign Owner</button>
           <button type="button" id="bulkResolve">Resolve Selected</button>
           <button type="button" id="exportCsv">Export CSV</button>
+        </div>
+
+        <div class="pagination-bar" aria-label="Incident pagination">
+          <label for="pageSizeSelect">Rows</label>
+          <select id="pageSizeSelect">
+            {% for size in page_size_options %}
+            <option value="{{ size }}" {% if size == default_page_size %}selected{% endif %}>{{ size }}</option>
+            {% endfor %}
+          </select>
+          <button type="button" id="previousPage">Previous</button>
+          <span id="pageIndicator">Page 1</span>
+          <button type="button" id="nextPage">Next</button>
         </div>
 
         {% with table_id="incidentTable", tbody_id="incidentRows", selectable=True, compact=False %}
@@ -80,6 +98,13 @@
     const bulkAssignOwner = document.getElementById("bulkAssignOwner");
     const bulkResolve = document.getElementById("bulkResolve");
     const exportCsv = document.getElementById("exportCsv");
+    const pageSizeSelect = document.getElementById("pageSizeSelect");
+    const previousPage = document.getElementById("previousPage");
+    const nextPage = document.getElementById("nextPage");
+    const pageIndicator = document.getElementById("pageIndicator");
+    let allIncidents = {{ all_incidents|tojson }};
+    let filteredIncidents = [];
+    let currentPage = 1;
 
     function saveFilters() {
       localStorage.setItem("soc_search", searchBox.value);
@@ -97,33 +122,77 @@
       dispositionFilter.value = localStorage.getItem("soc_disposition") || "";
     }
 
+    function searchableIncidentText(incident) {
+      return [
+        incident.id,
+        incident.summary,
+        incident.ip,
+        incident.user,
+        incident.owner || "Unassigned",
+        incident.alert_type,
+        incident.status,
+        incident.severity,
+        incident.triage_recommendation,
+        incident.disposition,
+        incident.recommendation
+      ].join(" ").toLowerCase();
+    }
+
+    function incidentMatchesFilters(incident) {
+      const owner = (incident.owner || "Unassigned").toLowerCase();
+      const searchMatch = searchableIncidentText(incident).includes(searchBox.value.toLowerCase());
+      const statusMatch = !statusFilter.value || incident.status === statusFilter.value;
+      const severityMatch = !severityFilter.value || incident.severity === severityFilter.value;
+      const dispositionMatch = !dispositionFilter.value || incident.disposition === dispositionFilter.value;
+      const ownerMatch = !ownerFilter.value || owner.includes(ownerFilter.value.toLowerCase());
+      return searchMatch && ownerMatch && statusMatch && severityMatch && dispositionMatch;
+    }
+
+    function pageSize() {
+      return Number(pageSizeSelect.value) || {{ default_page_size }};
+    }
+
+    function totalPages() {
+      return Math.max(1, Math.ceil(filteredIncidents.length / pageSize()));
+    }
+
+    function currentPageIncidents() {
+      const start = (currentPage - 1) * pageSize();
+      return filteredIncidents.slice(start, start + pageSize());
+    }
+
     function filterRows() {
-      const rows = document.querySelectorAll("#incidentTable tbody tr");
-      let visibleCount = 0;
-
-      rows.forEach(row => {
-        const text = row.innerText.toLowerCase();
-        const owner = row.querySelector(".owner").innerText.trim().toLowerCase();
-        const status = row.querySelector(".status").innerText.trim();
-        const severity = row.querySelector(".severity").innerText.trim();
-        const disposition = row.querySelector(".disposition").innerText.trim();
-        const searchMatch = text.includes(searchBox.value.toLowerCase());
-        const statusMatch = !statusFilter.value || status === statusFilter.value;
-        const severityMatch = !severityFilter.value || severity === severityFilter.value;
-        const dispositionMatch = !dispositionFilter.value || disposition === dispositionFilter.value;
-        const ownerMatch = !ownerFilter.value || owner.includes(ownerFilter.value.toLowerCase());
-        const visible = searchMatch && ownerMatch && statusMatch && severityMatch && dispositionMatch;
-        row.hidden = !visible;
-        if (visible) visibleCount += 1;
-      });
-
-      updateVisibleCount(visibleCount, rows.length);
+      filteredIncidents = allIncidents.filter(incidentMatchesFilters);
+      currentPage = 1;
+      renderCurrentPage();
       syncSelectAllState();
       saveFilters();
     }
 
-    function updateVisibleCount(visible, total) {
-      incidentCount.textContent = `${visible} visible / ${total} cases`;
+    function updateVisibleCount() {
+      const visible = filteredIncidents.length;
+      if (!visible) {
+        incidentCount.textContent = "Showing 0 of 0 visible cases";
+        return;
+      }
+      const start = (currentPage - 1) * pageSize() + 1;
+      const end = Math.min(start + pageSize() - 1, visible);
+      incidentCount.textContent = `Showing ${start}–${end} of ${visible} visible cases`;
+    }
+
+    function updatePaginationControls() {
+      const pages = totalPages();
+      pageIndicator.textContent = `Page ${currentPage} of ${pages}`;
+      previousPage.disabled = currentPage <= 1;
+      nextPage.disabled = currentPage >= pages;
+    }
+
+    function renderCurrentPage() {
+      currentPage = Math.min(Math.max(currentPage, 1), totalPages());
+      const selectedIds = selectedIncidentIdSet();
+      renderIncidents(currentPageIncidents(), selectedIds);
+      updateVisibleCount();
+      updatePaginationControls();
     }
 
     function triageLabel(value) {
@@ -269,9 +338,9 @@
         });
         if (!response.ok) return;
         const data = await response.json();
-        const selectedIds = selectedIncidentIdSet();
-        renderIncidents(data.incidents, selectedIds);
-        filterRows();
+        allIncidents = data.incidents;
+        filteredIncidents = allIncidents.filter(incidentMatchesFilters);
+        renderCurrentPage();
       } catch (error) {
         console.warn("Dashboard refresh failed", error);
       }
@@ -288,7 +357,6 @@
 
     function visibleIncidentCheckboxes() {
       return Array.from(document.querySelectorAll("#incidentTable tbody tr"))
-        .filter(row => !row.hidden)
         .map(row => row.querySelector(".incident-select"));
     }
 
@@ -318,7 +386,6 @@
     function visibleCsvRows() {
       const headers = ["Case", "Summary", "Priority", "Status", "Severity", "Triage", "Owner", "Context", "Updated", "Recommendation", "Disposition", "Seen", "SLA"];
       const rows = Array.from(document.querySelectorAll("#incidentTable tbody tr"))
-        .filter(row => !row.hidden)
         .map(row => Array.from(row.cells).slice(1).map(cell => cell.innerText.trim()));
       return [headers, ...rows];
     }
@@ -344,6 +411,17 @@
     statusFilter.addEventListener("change", filterRows);
     severityFilter.addEventListener("change", filterRows);
     dispositionFilter.addEventListener("change", filterRows);
+    pageSizeSelect.addEventListener("change", filterRows);
+    previousPage.addEventListener("click", () => {
+      currentPage -= 1;
+      renderCurrentPage();
+      syncSelectAllState();
+    });
+    nextPage.addEventListener("click", () => {
+      currentPage += 1;
+      renderCurrentPage();
+      syncSelectAllState();
+    });
     incidentRows.addEventListener("change", event => {
       if (event.target.classList.contains("incident-select")) syncSelectAllState();
     });

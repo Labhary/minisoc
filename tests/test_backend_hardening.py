@@ -1907,14 +1907,14 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertIn('class="disposition">FALSE_POSITIVE</td>', html)
         self.assertIn('localStorage.setItem("soc_disposition", dispositionFilter.value)', html)
         self.assertIn('dispositionFilter.value = localStorage.getItem("soc_disposition") || ""', html)
-        self.assertIn('row.querySelector(".disposition").innerText.trim()', html)
+        self.assertIn("incident.disposition === dispositionFilter.value", html)
         self.assertIn('dispositionFilter.addEventListener("change", filterRows)', html)
         self.assertIn('triageLabel(incident.triage_recommendation)', html)
         self.assertIn('triageCell.dataset.triageValue = incident.triage_recommendation', html)
         self.assertIn("dispositionCell.textContent = incident.disposition", html)
         self.assertEqual(html.count('const dispositionFilter = document.getElementById("dispositionFilter");'), 1)
         self.assertEqual(
-            html.count("const visible = searchMatch && ownerMatch && statusMatch && severityMatch && dispositionMatch;"),
+            html.count("return searchMatch && ownerMatch && statusMatch && severityMatch && dispositionMatch;"),
             1,
         )
         self.assertEqual(
@@ -1965,9 +1965,10 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertIn('id="bulkAssignOwner"', html)
         self.assertIn('id="bulkResolve"', html)
         self.assertIn('id="exportCsv"', html)
-        self.assertIn("visible /", html)
+        self.assertIn("visible cases", html)
         self.assertIn("exportVisibleCsv", html)
-        self.assertIn('row.hidden = !visible', html)
+        self.assertIn("currentPageIncidents()", html)
+        self.assertIn("renderCurrentPage()", html)
         self.assertIn('searchBox.addEventListener("input", filterRows)', html)
         self.assertIn('ownerFilter.addEventListener("input", filterRows)', html)
         self.assertIn('dispositionFilter.addEventListener("change", filterRows)', html)
@@ -1976,6 +1977,37 @@ class BackendHardeningTests(unittest.TestCase):
         self.assertNotIn('searchBox.addEventListener("keyup", filterRows)', html)
         self.assertIn("setInterval(refreshDashboard, 5000)", html)
         self.assertNotIn('http-equiv="refresh"', html)
+
+    def test_incidents_page_paginates_queue_and_reports_filtered_visible_count(self):
+        for index in range(30):
+            incident.update_incident(
+                self.alert(
+                    "SUSPICIOUS_LOGIN_NEW_IP",
+                    "MEDIUM",
+                    ip=f"203.0.113.{index}",
+                    user=f"analyst{index}",
+                ),
+                [{"time": "10:00:00", "event": "success_login"}],
+                success=True,
+                compromise=False,
+            )
+
+        with dashboard_app.test_client() as client:
+            response = client.get("/incidents")
+
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(html.count('href="/incidents/CASE-'), 25)
+        self.assertIn("Showing 1–25 of 30 visible cases", html)
+        self.assertIn('id="pageSizeSelect"', html)
+        for size in (10, 25, 50, 100):
+            self.assertIn(f'<option value="{size}"', html)
+        self.assertIn('id="previousPage"', html)
+        self.assertIn('id="nextPage"', html)
+        self.assertIn("filteredIncidents = allIncidents.filter(incidentMatchesFilters)", html)
+        self.assertIn("incidentCount.textContent = `Showing ${start}–${end} of ${visible} visible cases`", html)
+        self.assertIn("const rows = Array.from(document.querySelectorAll(\"#incidentTable tbody tr\"))", html)
+        self.assertIn("visibleIncidentCheckboxes()", html)
 
     def test_correlation_generation(self):
         correlation.reset_state()
