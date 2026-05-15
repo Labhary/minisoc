@@ -1,145 +1,207 @@
 # MiniSOC
 
-MiniSOC is a real-time security monitoring and incident response platform designed to simulate a modern SOC workflow using real Linux logs, explainable rule-based detections, multi-stage attack correlation, and analyst investigation workflows.
+MiniSOC is a real-time Security Operations Center (SOC) platform for Linux log monitoring, rule-based detection, incident correlation, and analyst-driven investigation.
 
-The platform collects and parses Linux security events, detects suspicious activity through focused rule-based detection modules, correlates related alerts into attack chains, and provides analyst-oriented investigation and incident lifecycle features through both CLI and dashboard interfaces.
+It collects and parses Linux security events, applies explainable detection rules, correlates related alerts into attack chains, and provides both CLI and web dashboard workflows for triage, investigation, suppression governance, and reporting.
 
-The project emphasizes explainability and investigation workflows over black-box detection approaches.
+---
 
 ## Core Capabilities
 
-- Parse Linux authentication, firewall, and audit logs.
-- Detect suspicious SSH, privilege escalation, command execution, persistence, and network activity.
-- Correlate related alerts into higher-priority multi-stage incidents.
-- Persist alerts, incidents, analyst notes, lifecycle history, watchlist entries, suppression rules, and investigation checklists in SQLite.
-- Provide both CLI and dashboard workflows for monitoring, triage, and investigation.
-- Keep detections explainable through explicit rule modules rather than opaque scoring.
+- Real-time Linux log monitoring and replay mode
+- Explainable rule-based detection engine
+- Multi-stage attack correlation
+- Incident lifecycle management
+- Analyst ownership, status, severity, disposition, and resolution workflows
+- Investigation timelines with grouped event sections
+- MITRE ATT&CK context and IOC visibility
+- Related incident analysis by IP, user, and alert family
+- Watchlist support for suspicious IPs and users
+- Suppression rules with audit history
+- Attack Validation Matrix for planned scenario coverage
+- SQLite-backed persistence
+- Flask-based SOC dashboard
+- CLI utilities for incident review and resolution
 
-## Architecture Overview
+---
 
-```text
-Linux logs
-  auth.log / ufw.log / audit.log
-        |
-        v
-core.collector -> core.parser
-        |
-        v
-detection.engine -> detection.rules/*
-        |
-        v
-investigation.timeline + investigation.correlation
-        |
-        v
-core.alert + core.incident SQLite persistence
-        |
-        v
-CLI output + Flask dashboard
-```
+## Dashboard Preview
 
-### Important Modules
+### Security Operations Dashboard
 
-- `core/collector.py`: follows live logs or replays a selected file.
-- `core/parser.py`: normalizes raw log lines into structured events.
-- `detection/engine.py`: runs each event through the detection rule set.
-- `detection/rules/`: contains focused, explainable detection modules.
-- `investigation/timeline.py`: tracks event timelines for user/IP context.
-- `investigation/correlation.py`: links related alerts into attack-chain incidents.
-- `core/incident.py`: manages incident lifecycle, severity, priority, recommendations, notes, checklist state, disposition, and resolution workflows.
-- `dashboard.py`: Flask dashboard and analyst workflow endpoints.
+Operational overview of incident volume, severity distribution, analyst workload, suppression state, and prioritized active threats.
 
-## Detection & Correlation Workflow
+![Dashboard Overview](screenshots/dashboard-overview.png)
 
-MiniSOC processes each log line through a structured pipeline:
+### Incident Operations Queue
 
-1. Collect log lines from live system logs or replay input.
-2. Parse recognized Linux log patterns into normalized events.
-3. Run events through focused rule-based detection modules such as:
-   - SSH brute force
-   - Port scan
-   - Suspicious login
-   - Privilege escalation
-   - Persistence activity
-   - Lateral movement
-   - Data exfiltration attempts
-   - Suspicious outbound callbacks
-4. Store generated alerts.
-5. Build or update incidents from alerts.
-6. Correlate related alerts using shared entities such as IP address, user, and time window proximity.
-7. Present incidents with timelines, evidence, MITRE ATT&CK context, analyst recommendations, and lifecycle history.
+SOC queue for filtering, pagination, ownership assignment, bulk actions, disposition review, and CSV export.
 
-### Correlation Examples
+![Incident Operations Queue](screenshots/incident-operations-queue.png)
 
-Implemented attack correlations include:
+### Investigation Workspace
 
-- Port scan followed by SSH brute force from the same IP.
-- SSH brute force compromise followed by privilege escalation for the same user.
-- Suspicious login followed by privilege escalation.
-- Host compromise followed by correlated data exfiltration activity.
+Incident-level workspace with analyst checklist, recommended actions, related incidents, and watchlist context.
 
-## Attack Chain Example
+![Investigation Workspace](screenshots/investigation-workspace.png)
 
-MiniSOC supports correlated multi-stage attack scenarios such as:
+### Incident Context
+
+Detailed incident summary with MITRE ATT&CK mapping, IOC context, timestamps, recommendation, and disposition.
+
+![Incident Overview and IOC Context](screenshots/incident-overview-ioc-context.png)
+
+### Activity Timeline
+
+Grouped incident activity timeline showing authentication evidence, analyst notes, lifecycle changes, and investigation history.
+
+![Incident Activity Timeline](screenshots/incident-activity-timeline.png)
+
+### Attack Validation Matrix
+
+Validation planning matrix for checking whether expected attack scenarios produce the correct MiniSOC signals and evidence.
+
+![Attack Validation Matrix](screenshots/attack-validation-matrix.png)
+
+---
+
+## Architecture
 
 ```text
-Nmap reconnaissance
-    ↓
-SSH brute-force activity
-    ↓
-Successful SSH login
-    ↓
-Privilege escalation via sudo
-    ↓
-SCP-based data exfiltration attempt
-    ↓
-Correlated CRITICAL incident
+Linux Logs
+(auth.log / ufw.log / audit.log)
+        |
+        v
+Log Collector
+        |
+        v
+Parser
+        |
+        v
+Detection Engine
+        |
+        v
+Rule-Based Detections
+        |
+        v
+Alert + Incident Persistence
+        |
+        v
+Correlation + Timeline Reconstruction
+        |
+        v
+CLI + Flask Dashboard
 ```
 
-Example correlated incidents generated by the platform include:
+---
+
+## Detection Workflow
+
+MiniSOC processes security events through a structured pipeline:
+
+1. Collect log lines from live Linux logs or replay files
+2. Parse recognized log patterns into normalized events
+3. Execute focused rule-based detections
+4. Generate alerts and incident records
+5. Correlate related alerts into attack chains
+6. Build incident timelines and investigation context
+7. Present results through CLI and dashboard workflows
+
+---
+
+## Supported Detection Categories
+
+- SSH brute force
+- Port scan activity
+- Suspicious login behavior
+- Privilege escalation
+- Persistence activity
+- Lateral movement
+- Data exfiltration attempts
+- Suspicious outbound callbacks
+
+---
+
+## Correlation Examples
+
+MiniSOC correlates related detections into higher-priority incidents, including:
+
+- Port scan followed by SSH brute force from the same IP
+- SSH brute force followed by successful login
+- Successful login followed by privilege escalation
+- Suspicious login followed by privilege escalation
+- Compromised host activity followed by exfiltration behavior
+
+Example correlated incidents:
 
 - `MULTI_STAGE_INTRUSION`
 - `HOST_COMPROMISE_CRITICAL`
 - `DATA_EXFILTRATION_CONFIRMED`
 
-Each incident preserves evidence, timelines, related alerts, analyst notes, and lifecycle history for investigation.
+---
 
-## Analyst Workflow Features
+## Example Attack Chain
 
-The dashboard is designed around incident triage and investigation rather than raw alert browsing:
+```text
+Reconnaissance
+    ↓
+SSH brute-force activity
+    ↓
+Successful login
+    ↓
+Privilege escalation
+    ↓
+Data exfiltration attempt
+    ↓
+Correlated critical incident
+```
 
-- Incident queue with severity, priority, status, disposition, owner, SLA age, recurrence, watchlist, and MITRE ATT&CK columns.
-- Incident detail view with timelines, evidence, related cases, analyst guidance, notes, recommendations, and lifecycle history.
-- Analyst decisions for `TRUE_POSITIVE`, `FALSE_POSITIVE`, and `BENIGN_POSITIVE`.
-- Resolution workflow with explicit resolution reason enforcement.
-- Owner assignment, status transitions, severity override, reopen workflow, checklist completion, and analyst notes.
-- Suppression rules for known patterns with audit history.
-- Watchlist entries for suspicious IPs or users.
-- Basic PDF incident report export.
+---
+
+## Project Structure
+
+| Path | Purpose |
+|---|---|
+| `main.py` | CLI entry point for live monitoring and replay |
+| `dashboard.py` | Flask dashboard and analyst workflow endpoints |
+| `core/collector.py` | Live log collection and replay support |
+| `core/parser.py` | Log parsing and event normalization |
+| `core/alert.py` | Alert creation and persistence |
+| `core/incident.py` | Incident lifecycle logic |
+| `core/incident_store.py` | SQLite-backed incident storage |
+| `detection/engine.py` | Detection orchestration |
+| `detection/rules/` | Rule-based detection modules |
+| `investigation/timeline.py` | Timeline reconstruction |
+| `investigation/correlation.py` | Related alert and incident correlation |
+| `templates/` | Dashboard HTML templates |
+| `static/` | Dashboard CSS and frontend assets |
+| `scripts/seed_demo_data.py` | Demo data seeding script |
+| `tests/` | Regression and workflow tests |
+
+---
 
 ## Tech Stack
 
 - Python
 - Flask
 - SQLite
-- HTML, CSS, and vanilla JavaScript
-- Python `unittest` test suite
+- HTML
+- CSS
+- JavaScript
+- unittest
 
-## Project Philosophy
-
-Many beginner SOC projects stop at isolated alert generation. MiniSOC focuses on the full investigation workflow: detection, correlation, incident tracking, analyst decisions, and lifecycle management.
-
-MiniSOC favors clarity over complexity:
-
-- Use real Linux logs instead of synthetic-only events.
-- Keep detection logic readable and testable.
-- Make alerts explainable by preserving evidence and timeline context.
-- Treat incident handling as a lifecycle: triage, investigate, document, decide, resolve, and reopen if needed.
-- Correlate simple signals into higher-value attack-chain context without hiding the underlying events.
-- Keep the dashboard focused and operational rather than overloaded with unnecessary complexity.
+---
 
 ## Getting Started
 
-### Create a Virtual Environment
+### Clone the repository
+
+```bash
+git clone https://github.com/Labhary/minisoc.git
+cd minisoc
+```
+
+### Create a virtual environment
 
 ```bash
 python3 -m venv .venv
@@ -147,35 +209,54 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Replay the Sample Authentication Log
+---
+
+## Run MiniSOC
+
+### Replay sample logs
 
 ```bash
 python3 main.py --replay --log samples/auth.log
 ```
 
-### Run Against Live Linux Logs
+### Run live monitoring
 
 ```bash
 python3 main.py
 ```
 
-Default live mode watches:
+Default monitored log sources:
 
-- `/var/log/auth.log`
-- `/var/log/ufw.log`
-- `/var/log/audit/audit.log`
+```text
+/var/log/auth.log
+/var/log/ufw.log
+/var/log/audit/audit.log
+```
 
-### Run the Dashboard
+### Launch the dashboard
 
 ```bash
 python3 dashboard.py
 ```
 
-Then open:
+Open:
 
 ```text
 http://127.0.0.1:5000
 ```
+
+---
+
+## Demo Environment
+
+Populate the local SQLite database with representative incidents, watchlist entries, suppression rules, analyst actions, and validation scenarios:
+
+```bash
+python3 scripts/seed_demo_data.py
+python3 dashboard.py
+```
+
+---
 
 ## Useful CLI Commands
 
@@ -183,21 +264,31 @@ http://127.0.0.1:5000
 python3 main.py --list-incidents
 python3 main.py --show-incident CASE-000001
 python3 main.py --resolve CASE-000001
-python3 cli.py --reset-state
 ```
 
-## Running Tests
+---
+
+## Testing
+
+Run the test suite:
 
 ```bash
 python3 -m unittest discover -s tests
 ```
 
-## Screenshots
+Optional syntax check:
 
-Screenshots will be added for:
+```bash
+python3 -m py_compile dashboard.py validation_scenarios.py scripts/seed_demo_data.py
+```
 
-- Dashboard incident queue
-- Incident detail and timeline
-- Analyst decision workflow
-- Investigation checklist
-- Suppression and watchlist views
+---
+
+## Roadmap
+
+- Sigma rule support
+- Email or Slack alert notifications
+- Role-based dashboard authentication
+- Docker deployment
+- Threat intelligence enrichment
+- OpenSearch or Elastic integration
