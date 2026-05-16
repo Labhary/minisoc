@@ -2,7 +2,7 @@
 
 MiniSOC is a real-time Security Operations Center (SOC) platform for Linux log monitoring, rule-based detection, incident correlation, and analyst-driven investigation.
 
-It collects and parses Linux security events, applies explainable detection rules, correlates related alerts into attack chains, and provides both CLI and web dashboard workflows for triage, investigation, suppression governance, and reporting.
+It collects and parses Linux security events, applies explainable detection rules, correlates related alerts into attack chains, and provides CLI and web dashboard workflows for triage, investigation, suppression governance, validation, and reporting.
 
 ---
 
@@ -13,7 +13,7 @@ It collects and parses Linux security events, applies explainable detection rule
 - Multi-stage attack correlation
 - Incident lifecycle management
 - Analyst ownership, status, severity, disposition, and resolution workflows
-- Investigation timelines with grouped event sections
+- Grouped investigation timelines and activity history
 - MITRE ATT&CK context and IOC visibility
 - Related incident analysis by IP, user, and alert family
 - Watchlist support for suspicious IPs and users
@@ -68,6 +68,12 @@ Validation planning matrix for checking whether expected attack scenarios produc
 ## Architecture
 
 ```text
+Kali Linux attacker VM
+        |
+        v
+Ubuntu monitored VM
+        |
+        v
 Linux Logs
 (auth.log / ufw.log / audit.log)
         |
@@ -106,6 +112,22 @@ MiniSOC processes security events through a structured pipeline:
 5. Correlate related alerts into attack chains
 6. Build incident timelines and investigation context
 7. Present results through CLI and dashboard workflows
+
+---
+
+## Validation Lab Environment
+
+MiniSOC was validated in a controlled multi-VM lab using separate attacker and monitored systems.
+
+Lab setup:
+
+- Kali Linux attacker VM for reconnaissance and attack simulation
+- Ubuntu Linux monitored VM running MiniSOC collection and detection workflows
+- Controlled SSH brute-force, port scan, privilege escalation, lateral movement, persistence, and exfiltration simulation scenarios
+- Live Linux log generation from external attack activity
+- Replay-based validation using captured sample logs
+
+This setup validates both live telemetry from an external attacker system and deterministic replay scenarios used for regression testing.
 
 ---
 
@@ -177,6 +199,7 @@ Correlated critical incident
 | `static/` | Dashboard CSS and frontend assets |
 | `scripts/seed_demo_data.py` | Demo data seeding script |
 | `tests/` | Regression and workflow tests |
+| `validation_scenarios.py` | Validation Matrix scenario definitions |
 
 ---
 
@@ -249,7 +272,7 @@ http://127.0.0.1:5000
 
 ## Demo Environment
 
-Populate the local SQLite database with representative incidents, watchlist entries, suppression rules, analyst actions, and validation scenarios:
+Populate the local SQLite database with representative incidents, related cases, watchlist entries, suppression rules, analyst actions, and validation scenarios:
 
 ```bash
 python3 scripts/seed_demo_data.py
@@ -268,9 +291,9 @@ python3 main.py --resolve CASE-000001
 
 ---
 
-## Testing
+## Testing and Validation
 
-Run the test suite:
+Run the automated regression test suite:
 
 ```bash
 python3 -m unittest discover -s tests
@@ -281,6 +304,17 @@ Optional syntax check:
 ```bash
 python3 -m py_compile dashboard.py validation_scenarios.py scripts/seed_demo_data.py
 ```
+
+Validation coverage includes:
+
+- Parser and detection rule behavior
+- Incident creation and lifecycle transitions
+- Correlation and timeline reconstruction
+- Dashboard rendering and analyst workflow behavior
+- Suppression, watchlist, and validation matrix workflows
+- Replay scenarios based on captured lab-style security events
+
+The project was also manually validated in a Kali-to-Ubuntu lab flow where attack activity from the Kali VM generated Linux telemetry on the monitored Ubuntu VM, allowing MiniSOC to detect, correlate, and present incidents through the CLI and dashboard.
 
 ---
 
